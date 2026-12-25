@@ -124,6 +124,7 @@ search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
 search:Hide()
 local render
+local feedbackInput,feedbackEdit
 local function switch(v,k)
   local same=view==v and selection==k
   if view~=v or selection~=k then
@@ -132,6 +133,7 @@ local function switch(v,k)
   view=v; selection=k
   if not same then scroll:SetVerticalScroll(0) end
   dirty=true; if render then render() end
+  if v=="Feedback" and not same and feedbackEdit and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
 end
 local nav={}
 local navIcons={"INV_Misc_Map_01","INV_Misc_GroupLooking","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","INV_Misc_Gear_01"}
@@ -187,10 +189,41 @@ local pools={box={},text={},item={},model={},action={}}
 local modelCards={}
 local financeGraph=CreateFrame("Frame",nil,canvas)
 financeGraph:Hide()
-local feedbackInput=CreateFrame("Frame",nil,canvas); fill(feedbackInput,colors.dark); edge(feedbackInput,colors.border); feedbackInput:Hide()
-local feedbackEdit=CreateFrame("EditBox",nil,feedbackInput)
-feedbackEdit:SetFontObject("ChatFontNormal"); feedbackEdit:SetMultiLine(true); feedbackEdit:SetAutoFocus(false); feedbackEdit:SetMaxLetters(850); if feedbackEdit.SetMaxBytes then feedbackEdit:SetMaxBytes(850) end
+feedbackInput=CreateFrame("Frame",nil,canvas)
+position(feedbackInput,canvas,8,174,CW-16,156)
+fill(feedbackInput,colors.dark); edge(feedbackInput,colors.border)
+-- The form is created outside the pooled rows. In particular, make the
+-- untemplated multiline EditBox interactive explicitly on Forever clients.
+feedbackInput:SetFrameLevel(canvas:GetFrameLevel()+10)
+feedbackInput:EnableMouse(true)
+feedbackEdit=CreateFrame("EditBox","PartyAtlasFeedbackEditBox",feedbackInput)
+position(feedbackEdit,feedbackInput,6,5,CW-28,146)
+feedbackEdit:SetFrameLevel(feedbackInput:GetFrameLevel()+1)
+feedbackEdit:EnableMouse(true)
+if feedbackEdit.SetEnabled then try(feedbackEdit.SetEnabled,feedbackEdit,true)
+elseif feedbackEdit.Enable then try(feedbackEdit.Enable,feedbackEdit) end
+feedbackEdit:SetFontObject("ChatFontNormal")
+feedbackEdit:SetTextColor(rgba(colors.white))
+feedbackEdit:SetMultiLine(true)
+if feedbackEdit.SetJustifyH then try(feedbackEdit.SetJustifyH,feedbackEdit,"LEFT") end
+if feedbackEdit.SetJustifyV then try(feedbackEdit.SetJustifyV,feedbackEdit,"TOP") end
+feedbackEdit:SetTextInsets(5,5,5,5)
+feedbackEdit:SetAutoFocus(false)
+feedbackEdit:SetMaxLetters(850)
+if feedbackEdit.SetMaxBytes then try(feedbackEdit.SetMaxBytes,feedbackEdit,850) end
+local function focusReport(_,button)
+  if not button or button=="LeftButton" then
+    if not feedbackEdit:HasFocus() then feedbackEdit:SetFocus() end
+  end
+end
+feedbackInput:SetScript("OnMouseDown",focusReport)
+feedbackEdit:SetScript("OnMouseDown",focusReport)
+feedbackEdit:SetScript("OnEditFocusGained",function() edge(feedbackInput,colors.gold) end)
+feedbackEdit:SetScript("OnEditFocusLost",function() edge(feedbackInput,colors.border) end)
 feedbackEdit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+feedbackInput:SetScript("OnHide",function() if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
+root:SetScript("OnHide",function() if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
+feedbackInput:Hide()
 local feedbackCopy
 local used={}
 local function acquire(kind,parent)
@@ -217,7 +250,10 @@ end
 local function wipe()
   for _,m in pairs(modelCards) do m.host:Hide() end
   if view~="Finances" then financeGraph:Hide() end
-  if view~="Feedback" then feedbackEdit:ClearFocus(); feedbackInput:Hide() end
+  if view~="Feedback" then
+    if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end
+    if feedbackInput:IsShown() then feedbackInput:Hide() end
+  end
   for _,a in pairs(pools) do for _,f in ipairs(a) do f:Hide() end end
   used={}
 end
@@ -1238,6 +1274,7 @@ end)
 -- during a live sync. Reports are never sent to public chat.
 local reportKind="Bug"
 local feedbackMessage=""
+local feedbackSuccess=true
 local function feedbackPage()
   local db=PL.Init(); local g=db.group
   action(canvas,0,0,155,28,"Back to Settings",function() switch("Settings") end)
@@ -1247,18 +1284,19 @@ local function feedbackPage()
   local a=action(canvas,130,105,135,30,"Bug report",function() reportKind="Bug"; dirty=true; render() end)
   local b=action(canvas,273,105,135,30,"Suggestion",function() reportKind="Suggestion"; dirty=true; render() end)
   fill(reportKind=="Bug" and a or b,{.32,.24,.12,1})
-  label(canvas,0,143,CW,23,"Describe the issue, what you expected, or your idea (850 characters).",13,colors.muted)
-  position(feedbackInput,canvas,8,174,CW-16,124); feedbackInput:Show()
-  position(feedbackEdit,feedbackInput,8,6,CW-32,112); feedbackEdit:Show()
-  action(canvas,0,310,190,32,"Submit report",function()
+  label(canvas,0,143,CW,23,"Click inside the box to describe the issue or idea (850 characters).",13,colors.muted)
+  -- Never move, hide, or recreate the input during a background repaint.
+  if not feedbackInput:IsShown() then feedbackInput:Show() end
+  action(canvas,0,342,190,32,"Submit report",function()
     local ok,m=PL.SubmitFeedback(reportKind,feedbackEdit:GetText())
-    feedbackMessage=m
+    feedbackMessage=m; feedbackSuccess=ok==true
     if ok then feedbackEdit:SetText(""); feedbackEdit:ClearFocus() end
     dirty=true; render()
+    if not ok then feedbackEdit:SetFocus() end
   end)
-  label(canvas,206,310,CW-206,32,text(feedbackMessage,250),12,colors.green)
-  label(canvas,0,354,CW,27,"Saved reports / owner inbox",18,colors.gold)
-  local y=387
+  label(canvas,206,342,CW-206,32,text(feedbackMessage,250),12,feedbackSuccess and colors.green or {.92,.46,.43})
+  label(canvas,0,386,CW,27,"Saved reports / owner inbox",18,colors.gold)
+  local y=419
   local list=PL.FeedbackList()
   if #list==0 then label(canvas,0,y,CW,32,"No submissions yet.",13,colors.dim); y=y+38 end
   for _,r in ipairs(list) do
@@ -1272,7 +1310,9 @@ local function feedbackPage()
         feedbackCopy=CreateFrame("Frame",nil,root); feedbackCopy:SetSize(680,300); feedbackCopy:SetPoint("CENTER",root); feedbackCopy:SetFrameStrata("FULLSCREEN_DIALOG"); fill(feedbackCopy,colors.side); nativeFrame(feedbackCopy,true)
         local h=font(feedbackCopy,16,colors.gold); position(h,feedbackCopy,14,8,650,28); h:SetText("Copy report (Ctrl+C)")
         feedbackCopy.edit=CreateFrame("EditBox",nil,feedbackCopy,"InputBoxTemplate"); position(feedbackCopy.edit,feedbackCopy,18,45,644,189)
-        feedbackCopy.edit:SetFontObject("ChatFontNormal"); feedbackCopy.edit:SetMultiLine(true); feedbackCopy.edit:SetAutoFocus(false); feedbackCopy.edit:SetMaxLetters(1200)
+        feedbackCopy:EnableMouse(true)
+        feedbackCopy.edit:EnableMouse(true); feedbackCopy.edit:SetFrameLevel(feedbackCopy:GetFrameLevel()+6)
+        feedbackCopy.edit:SetFontObject("ChatFontNormal"); feedbackCopy.edit:SetTextColor(rgba(colors.white)); feedbackCopy.edit:SetMultiLine(true); feedbackCopy.edit:SetAutoFocus(false); feedbackCopy.edit:SetMaxLetters(1200)
         local close=button(feedbackCopy,512,252,150,30,"Close",function() feedbackCopy.edit:ClearFocus(); feedbackCopy:Hide() end,colors.dark)
         feedbackCopy.edit:SetScript("OnEscapePressed",function() feedbackCopy.edit:ClearFocus(); feedbackCopy:Hide() end)
       end
@@ -1350,7 +1390,10 @@ end
 render=function()
   if not root:IsShown() then return end
   local oldScroll=scroll:GetVerticalScroll()
-  if view~="Professions" and view~="Quest log" then search:ClearFocus(); search:Hide() end
+  if view~="Professions" and view~="Quest log" then
+    if search:HasFocus() then search:ClearFocus() end
+    if search:IsShown() then search:Hide() end
+  end
   wipe()
   local entries=members()
   heading:SetText(view=="Character" and "Character details" or view=="Overview" and "Party overview" or view)
@@ -1472,7 +1515,9 @@ local function open()
   PL.Init()
   local sw,sh=UIParent:GetWidth(),UIParent:GetHeight()
   if sw and sh and sw>0 and sh>0 then root:SetScale(math.min(1,(sw-32)/W,(sh-32)/H)) end
-  PL.RefreshSelf(); root:Show(); render(); PL.Request()
+  PL.RefreshSelf(); root:Show(); render()
+  if view=="Feedback" and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
+  PL.Request()
 end
 SLASH_PARTYLEDGERWINDOW1="/pl"
 SLASH_PARTYLEDGERWINDOW2="/partyledger"

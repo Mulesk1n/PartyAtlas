@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.3
+- Fix the bug/suggestion form so the report editor receives mouse and keyboard focus.
+- Keep the draft intact during sync refreshes and page changes; clear only on successful submission.
+- Add feedback-form typing, focus, and submission regression tests.
+
 ## v0.8.2
 - Remove sleeping poses, floating Zs and offline card dimming.
 - Use textured NPC base templates for cached standing gear previews instead of bare race display records.

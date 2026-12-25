@@ -11,7 +11,7 @@ local function newClient(name,money,db)
   local env=setmetatable({}, {__index=_G}); env._G=env; env.frames={}; env.filters={}; env.friendState={}; env.chat={}; env.money=money; env.filteredErrors={}
   local methods={}
   local function obj(kind,objectName,parent)
-    local o={kind=kind,objectName=objectName,parent=parent,scripts={},events={},shown=true,w=100,h=25,txt=""}
+    local o={kind=kind,objectName=objectName,parent=parent,scripts={},events={},shown=true,w=100,h=25,txt="",level=1,mouse=false,enabled=true}
     setmetatable(o,{__index=function(t,k) return methods[k] or (type(k)=="string" and k:match("^[A-Z]") and function() end or nil) end})
     if objectName then env[objectName]=o end
     return o
@@ -22,7 +22,25 @@ local function newClient(name,money,db)
   function methods:GetWidth() return self.w end
   function methods:GetHeight() return self.h end
   function methods:SetParent(p) self.parent=p end
-  function methods:GetFrameLevel() return 1 end
+  function methods:GetFrameLevel() return self.level end
+  function methods:SetFrameLevel(level) self.level=level end
+  function methods:EnableMouse(flag) self.mouse=flag end
+  function methods:SetEnabled(flag) self.enabled=flag end
+  function methods:SetMaxLetters(n) self.maxLetters=n end
+  function methods:SetMaxBytes(n) self.maxBytes=n end
+  function methods:SetMultiLine(flag) self.multiline=flag end
+  function methods:HasFocus() return env.focus==self end
+  function methods:SetFocus()
+    if self.kind~="EditBox" or not self.enabled or not self:IsVisible() or env.focus==self then return end
+    if env.focus then env.focus:ClearFocus() end
+    env.focus=self
+    if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+  end
+  function methods:ClearFocus()
+    if env.focus~=self then return end
+    env.focus=nil
+    if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+  end
   function methods:CreateTexture() return obj("Texture",nil,self) end
   function methods:CreateFontString() return obj("FontString",nil,self) end
   function methods:CreateLine() return obj("Line",nil,self) end
@@ -31,16 +49,24 @@ local function newClient(name,money,db)
   function methods:GetScript(k) return self.scripts[k] end
   function methods:RegisterEvent(k) self.events[k]=true end
   function methods:Show() self.shown=true end
-  function methods:Hide() self.shown=false end
+  function methods:Hide()
+    if not self.shown then return end
+    self.shown=false
+    if self.scripts.OnHide then self.scripts.OnHide(self) end
+    if self.kind=="EditBox" then self:ClearFocus() end
+  end
   function methods:IsShown() return self.shown end
-  function methods:IsVisible() return self.shown end
+  function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
   function methods:IsMouseOver() return false end
   function methods:GetVerticalScroll() return self.scroll or 0 end
   function methods:SetVerticalScroll(v) self.scroll=v end
   function methods:GetVerticalScrollRange() return 2000 end
   function methods:GetValue() return self.value or 0 end
   function methods:SetValue(v) self.value=v end
-  function methods:SetText(v) self.txt=v end
+  function methods:SetText(v)
+    self.txt=v
+    if self.kind=="EditBox" and self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false) end
+  end
   function methods:GetText() return self.txt end
   function methods:GetTextColor() return 1,1,1 end
   function methods:GetChildren() return end
@@ -64,6 +90,22 @@ local function newClient(name,money,db)
   function methods:GetModelFileID() return (self.boundUnit or self.displayID or (self.creatureID and not env.pendingCreature)) and 1 or 0 end
   function methods:SetTexture(t) self.texture=t end
   env.CreateFrame=function(kind,n,parent) local f=obj(kind,n,parent); env.frames[#env.frames+1]=f; return f end
+  -- Simulate an actual click and keyboard input, rather than mutating the
+  -- editor's text directly. A disabled/nonfocusable editor cannot pass.
+  env.clickInput=function(f)
+    assert(f and f:IsVisible() and f.mouse,"input visible and mouse enabled")
+    if f.scripts.OnMouseDown then f.scripts.OnMouseDown(f,"LeftButton") end
+  end
+  env.typeText=function(v)
+    local f=env.focus
+    assert(f and f.kind=="EditBox" and f.enabled and f:IsVisible(),"visible enabled edit box has keyboard focus")
+    assert(not v:find("\n",1,true) or f.multiline,"multiline keyboard input")
+    local limit=math.min(f.maxLetters or math.huge,f.maxBytes or math.huge)
+    if limit==0 then limit=math.huge end
+    f.txt=(f.txt..v):sub(1,limit)
+    if f.scripts.OnTextChanged then f.scripts.OnTextChanged(f,true) end
+  end
+
   env.UIParent=obj("Frame","UIParent"); env.UIParent.w=1600; env.UIParent.h=900
   env.GameTooltip=obj("GameTooltip")
   env.SlashCmdList={}; env.UISpecialFrames={}
@@ -208,7 +250,41 @@ assert(clickLabel(a,"Finances"),"finances navigation")
 assert(clickLabel(a,"14 days"),"range button")
 assert(clickLabel(a,"Settings"),"settings nav")
 assert(clickLabel(a,"Submit bug / suggestion"),"feedback page")
+local editor=a.PartyAtlasFeedbackEditBox
+assert(editor and editor.mouse and editor:HasFocus() and editor:IsVisible(),"feedback editor opens with keyboard focus")
+assert(editor:GetFrameLevel()>editor.parent:GetFrameLevel(),"editor above clickable background")
+a.typeText("Test") -- too short; the validation error must retain focus and text.
+assert(clickLabel(a,"Submit report"),"feedback submit validation")
+assert(editor:GetText()=="Test" and editor:HasFocus(),"invalid report retains draft and focus")
+a.typeText(" the feedback editor.\nSecond line.")
+local draft=editor:GetText()
+a.PartyLedger.OnData(); pump(3)
+assert(editor:GetText()==draft and editor:HasFocus(),"background sync preserves draft and focus")
+editor:ClearFocus()
+a.clickInput(editor.parent)
+assert(editor:HasFocus(),"clicking report area restores focus")
+editor:ClearFocus(); a.clickInput(editor)
+assert(editor:HasFocus(),"clicking the edit box restores focus")
+assert(clickLabel(a,"Suggestion"),"switch feedback category")
+assert(editor:GetText()==draft,"changing report type preserves draft")
 assert(clickLabel(a,"Back to Settings"),"feedback back")
+assert(not editor:HasFocus() and not editor:IsVisible(),"leaving form clears focus and hides editor")
+assert(clickLabel(a,"Submit bug / suggestion"),"reopen feedback")
+assert(editor:HasFocus() and editor:GetText()==draft,"returning to form preserves draft")
+local count=#a.PartyLedger.FeedbackList()
+assert(clickLabel(a,"Submit report"),"submit typed report")
+assert(#a.PartyLedger.FeedbackList()==count+1 and a.PartyLedger.FeedbackList()[1].kind=="Suggestion","typed suggestion saved")
+assert(a.PartyLedger.FeedbackList()[1].body=="Test the feedback editor. Second line.","typed multiline contents delivered to feedback store")
+assert(editor:GetText()=="" and not editor:HasFocus(),"successful submit clears input")
+assert(clickLabel(a,"Back to Settings"),"feedback back")
+-- Send a second report using the actual form on the other client.
+b.SlashCmdList.PARTYLEDGERWINDOW("")
+assert(clickLabel(b,"Settings") and clickLabel(b,"Submit bug / suggestion"),"member opens feedback editor")
+b.typeText("Report sent from the member's text entry.")
+assert(clickLabel(b,"Submit report"),"member submits UI report")
+pump(100)
+assert(b.PartyLedger.FeedbackList()[1].status=="Delivered","UI report acknowledged")
+assert(a.PartyLedger.FeedbackList()[1].body=="Report sent from the member's text entry.","UI report received by owner")
 assert(a.PartyLedger.TooltipText("|TInterface\\MoneyFrame\\UI-GoldIcon:0|t |cffffffffTest|r")=="g Test","safe cached tooltip text")
 local PL=a.PartyLedger
 local toc=assert(io.open(root.."PartyLedger.toc","r"))
@@ -265,4 +341,4 @@ for _,f in ipairs(a.frames) do
   assert(f.alpha~=.78,"no offline card dimming")
   assert(f.displayID==nil,"no untextured default display requests")
 end
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event.")
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery.")

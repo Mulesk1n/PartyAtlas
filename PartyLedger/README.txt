@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.2 — Standing character previews beta
+PARTYATLAS 0.8.3 — Feedback form hotfix
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,11 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.2
+NEW IN 0.8.3
+- The report editor focuses when opened or clicked, retains drafts through
+  UI refreshes, and clears only after a successful submission.
+
+CHANGES INTRODUCED IN 0.8.2
 - Remove sleeping poses, floating Zs and dimming of offline character cards.
   The character status explicitly shows Offline and retains last-seen time.
 - Replace the untextured race display IDs with native populated NPC templates
