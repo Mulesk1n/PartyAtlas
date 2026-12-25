@@ -1,0 +1,65 @@
+name: Publish PartyAtlas
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: partyatlas-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out selected commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install Lua and run tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y lua5.4
+          for file in PartyLedger/*.lua; do luac5.4 -p "$file"; done
+          lua5.4 tests/partyatlas_mock.lua
+      - name: Package tested addon
+        shell: bash
+        id: package
+        run: |
+          set -euo pipefail
+          python3 scripts/package.py
+          version="$(sed -nE 's/^## Version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' PartyLedger/PartyLedger.toc)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="dist/PartyAtlas-v${version}-forever.zip"
+          test -f "$asset"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+      - name: Publish release and version tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          ASSET: ${{ steps.package.outputs.asset }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          # Never replace an existing release or repoint a tag. If the
+          # version is already published, increment the addon version.
+          existing="$(git ls-remote --tags origin "refs/tags/$tag")"
+          if [[ -n "$existing" ]]; then
+            echo "::error::Tag $tag already exists. Use a new version."
+            exit 1
+          fi
+          gh release create "$tag" "$ASSET" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "PartyAtlas $tag" \
+            --notes "WoW Forever beta. Install the -forever.zip asset or use WowUp with this repository URL." \
+            --generate-notes --latest

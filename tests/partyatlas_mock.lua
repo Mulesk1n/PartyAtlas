@@ -1,0 +1,268 @@
+local root="PartyLedger/"
+local stamp=1766650000
+local clock=100
+local clients,deliveries,sendlog={}, {}, {}
+local function clone(t,seen)
+  if type(t)~="table" then return t end
+  seen=seen or {}; if seen[t] then return seen[t] end
+  local v={}; seen[t]=v; for k,x in pairs(t) do v[clone(k,seen)]=clone(x,seen) end; return v
+end
+local function newClient(name,money,db)
+  local env=setmetatable({}, {__index=_G}); env._G=env; env.frames={}; env.filters={}; env.friendState={}; env.chat={}; env.money=money; env.filteredErrors={}
+  local methods={}
+  local function obj(kind,objectName,parent)
+    local o={kind=kind,objectName=objectName,parent=parent,scripts={},events={},shown=true,w=100,h=25,txt=""}
+    setmetatable(o,{__index=function(t,k) return methods[k] or (type(k)=="string" and k:match("^[A-Z]") and function() end or nil) end})
+    if objectName then env[objectName]=o end
+    return o
+  end
+  function methods:SetSize(w,h) self.w=w; self.h=h end
+  function methods:SetWidth(w) self.w=w end
+  function methods:SetHeight(h) self.h=h end
+  function methods:GetWidth() return self.w end
+  function methods:GetHeight() return self.h end
+  function methods:SetParent(p) self.parent=p end
+  function methods:GetFrameLevel() return 1 end
+  function methods:CreateTexture() return obj("Texture",nil,self) end
+  function methods:CreateFontString() return obj("FontString",nil,self) end
+  function methods:CreateLine() return obj("Line",nil,self) end
+  function methods:GetStringHeight() return 18 end
+  function methods:SetScript(k,v) self.scripts[k]=v end
+  function methods:GetScript(k) return self.scripts[k] end
+  function methods:RegisterEvent(k) self.events[k]=true end
+  function methods:Show() self.shown=true end
+  function methods:Hide() self.shown=false end
+  function methods:IsShown() return self.shown end
+  function methods:IsVisible() return self.shown end
+  function methods:IsMouseOver() return false end
+  function methods:GetVerticalScroll() return self.scroll or 0 end
+  function methods:SetVerticalScroll(v) self.scroll=v end
+  function methods:GetVerticalScrollRange() return 2000 end
+  function methods:GetValue() return self.value or 0 end
+  function methods:SetValue(v) self.value=v end
+  function methods:SetText(v) self.txt=v end
+  function methods:GetText() return self.txt end
+  function methods:GetTextColor() return 1,1,1 end
+  function methods:GetChildren() return end
+  function methods:GetName() return self.objectName end
+  function methods:GetEffectiveScale() return 1 end
+  function methods:GetLeft() return 0 end
+  function methods:ClearLines() self.lines=0 end
+  function methods:NumLines() return self.lines or 0 end
+  function methods:AddLine() self.lines=(self.lines or 0)+1 end
+  function methods:AddDoubleLine() self.lines=(self.lines or 0)+1 end
+  function methods:SetHyperlink() self.lines=4 end
+  function methods:SetUnit(u) self.boundUnit=u; return not env.failUnits or not env.failUnits[u] end
+  function methods:CanSetUnit(u) return not env.rejectUnits or not env.rejectUnits[u] end
+  function methods:SetDisplayInfo(id) self.displayID=id; return true end
+  function methods:SetCreature(id) self.creatureID=id; return not env.failCreature end
+  function methods:ClearModel() self.boundUnit=nil; self.displayID=nil; self.creatureID=nil end
+  function methods:Undress() self.dressed={} end
+  function methods:SetAlpha(x) self.alpha=x end
+  function methods:TryOn(tok,slot) self.dressed=self.dressed or {}; table.insert(self.dressed,{tok,slot}); return 0 end
+  function methods:SetAnimation(n) self.animation=n end
+  function methods:GetModelFileID() return (self.boundUnit or self.displayID or (self.creatureID and not env.pendingCreature)) and 1 or 0 end
+  function methods:SetTexture(t) self.texture=t end
+  env.CreateFrame=function(kind,n,parent) local f=obj(kind,n,parent); env.frames[#env.frames+1]=f; return f end
+  env.UIParent=obj("Frame","UIParent"); env.UIParent.w=1600; env.UIParent.h=900
+  env.GameTooltip=obj("GameTooltip")
+  env.SlashCmdList={}; env.UISpecialFrames={}
+  env.DEFAULT_CHAT_FRAME={AddMessage=function(_,m) env.chat[#env.chat+1]=m end}
+  env.print=function(...) error("Unexpected chat print") end
+  env.GetTime=function() return clock end
+  env.GetServerTime=function() return stamp+math.floor(clock) end
+  env.time=env.GetServerTime; env.date=os.date
+  env.units={}
+  env.GetUnitName=function(unit) if unit=="player" then return name elseif env.units[unit] then return env.units[unit].name end end
+  env.UnitName=env.GetUnitName; env.UnitFullName=env.GetUnitName
+  env.UnitGUID=function(unit) if unit=="player" then return name elseif env.units[unit] then return env.units[unit].guid end end
+  env.UnitExists=function(unit) return unit=="player" or env.units[unit]~=nil end
+  env.UnitIsPlayer=env.UnitExists
+  env.UnitIsConnected=function(unit) return env.UnitExists(unit) and (not env.units[unit] or env.units[unit].connected~=false) end
+  env.GetNumSubgroupMembers=function() return 0 end
+  env.UnitRace=function() return "Human" end
+  env.UnitClass=function() return "Warrior" end
+  env.UnitLevel=function() return 43 end
+  env.UnitXP=function() return 300 end
+  env.UnitXPMax=function() return 1000 end
+  env.GetMoney=function() return env.money end
+  env.UnitHealthMax=function() return 1000 end
+  env.UnitPowerMax=function() return 0 end
+  env.UnitSex=function() return 2 end
+  env.IsInInstance=function() return false,"none" end
+  env.UnitAffectingCombat=function() return false end
+  env.InCombatLockdown=function() return false end
+  env.GetNumPartyMembers=function() return 0 end
+  env.GetNumRaidMembers=function() return 0 end
+  env.GetNumFriends=function() local count=0; for _ in pairs(env.friendState) do count=count+1 end; return count end
+  env.GetFriendInfo=function(index)
+    local i=0; for n,online in pairs(env.friendState) do i=i+1; if i==index then return n,43,"Warrior","",online end end
+  end
+  env.ChatFrame_AddMessageEventFilter=function(event,fn) env.filters[event]=fn end
+  env.ERR_CHAT_PLAYER_NOT_FOUND_S="No player named '%s' is currently playing."
+  env.RegisterAddonMessagePrefix=function() return true end
+  env.SendAddonMessage=function(prefix,m,dist,target)
+    local n=target:gsub("-"," "):lower()
+    sendlog[#sendlog+1]={source=name,target=n,msg=m,time=clock}
+    deliveries[#deliveries+1]={env=env,target=n,prefix=prefix,msg=m}
+    return true
+  end
+  env.PartyLedgerDB=clone(db)
+  for _,f in ipairs({"Codec.lua","Finance.lua","Feedback.lua","PartyLedger.lua","Sync.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+    assert(loadfile(root..f,"t",env))()
+  end
+  env.fire=function(event,...)
+    for _,f in ipairs(env.frames) do if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f,event,...) end end
+  end
+  env.tick=function(dt)
+    for _,f in ipairs(env.frames) do if f.scripts.OnUpdate and f.shown then f.scripts.OnUpdate(f,dt) end end
+  end
+  clients[name:lower()]=env
+  return env
+end
+local roster={
+  ["owner example"]={name="Owner Example",alts={},permissions={}},
+  ["member example"]={name="Member Example",alts={},permissions={}},
+  ["offline example"]={name="Offline Example",alts={},permissions={}}
+}
+local function db(name,owner)
+  local g={id="group-1",owner="Owner Example",name="Original group",main=name:lower(),roster=roster,revision=4,credential="secret",pending={}}
+  if owner then g.secrets={["owner example"]="secret",["member example"]="secret2"} end
+  return {nameIdentityVersion=2,group=g,aliases={},members={[name:lower()]={name=name,level=43,gold="20.0000",capturedAt=stamp-200}}}
+end
+local a=newClient("Owner Example",300000,db("Owner Example",true))
+local b=newClient("Member Example",400000,db("Member Example",false))
+a.friendState["Member Example"]=true; b.friendState["Owner Example"]=true
+a.friendState["Offline Example"]=false; b.friendState["Offline Example"]=false
+local function pump(seconds)
+  for step=1,math.ceil(seconds*5) do
+    clock=clock+.2
+    local q=deliveries; deliveries={}
+    for _,m in ipairs(q) do
+      local t=clients[m.target]
+      if t then
+        local src
+        for n,c in pairs(clients) do if c==m.env then src=n; break end end
+        if src then
+          local full=src=="owner example" and "Owner Example" or "Member Example"
+          t.fire("CHAT_MSG_ADDON",m.prefix,m.msg,"WHISPER",full)
+        end
+      else
+        local err="No player named 'Unknown Example' is currently playing."
+        m.env.fire("CHAT_MSG_SYSTEM",err)
+        m.env.filteredErrors[#m.env.filteredErrors+1]=m.env.filters.CHAT_MSG_SYSTEM(nil,nil,err)
+      end
+    end
+    for _,e in pairs(clients) do e.tick(.2) end
+  end
+end
+a.fire("PLAYER_LOGIN"); b.fire("PLAYER_LOGIN"); a.fire("PLAYER_ENTERING_WORLD",true,false); b.fire("PLAYER_ENTERING_WORLD",true,false)
+pump(70)
+assert(a.PartyLedgerDB.group.id=="group-1" and b.PartyLedgerDB.group.revision==4,"existing group preserved")
+assert(#a.chat==0 and #b.chat==0,"silent startup")
+assert(a.PartyLedgerDB.members["member example"],"remote snapshot sync")
+assert(a.PartyLedgerDB.financeHistory["member example"],"remote finance sync")
+for _,s in ipairs(sendlog) do assert(s.target~="offline example","known offline peer received a message") end
+local finance=b.PartyLedgerFinance
+assert(finance.legacy and finance.legacy[2]==200000,"cached baseline migrated")
+b.money=480000; b.fire("PLAYER_MONEY"); b.money=450000; b.fire("PLAYER_MONEY")
+assert(finance.points[#finance.points][3]==80000 and finance.points[#finance.points][4]==30000,"exact copper totals")
+pump(160)
+local received=a.PartyLedgerDB.financeHistory["member example"]
+assert(received.points[#received.points][2]==450000,"history catches up across peers")
+assert(a.PartyLedger.FinanceFor(a.PartyLedgerDB.members["member example"],stamp-600,a.GetServerTime()).net==50000,"net change")
+-- Verify scoped chat suppression for a discovery probe.
+a.PartyLedgerDB.group.roster["unknown example"]={name="Unknown Example",alts={},permissions={}}
+a.fire("FRIENDLIST_UPDATE"); pump(40)
+local f=a.filters.CHAT_MSG_SYSTEM
+assert(a.filteredErrors[1]==true,"exact delivery error suppressed")
+assert(not f(nil,nil,"No player named 'Someone Else' is currently playing."),"unrelated whisper error remains visible")
+assert(not f(nil,nil,"Guild event unrelated"),"unrelated system message remains visible")
+-- Report queue and ack.
+local ok,msg=b.PartyLedger.SubmitFeedback("Bug","Tooltips had broken coin formatting.")
+assert(ok,msg)
+pump(100)
+assert(b.PartyLedger.FeedbackList()[1].status=="Delivered","report acknowledged")
+assert(a.PartyLedger.FeedbackList()[1].body=="Tooltips had broken coin formatting.","report delivered to owner")
+assert(#a.chat==0 and #b.chat==0,"normal sync and feedback silent")
+-- Queue while owner is explicitly offline, then reconnect and receive ACK.
+b.friendState["Owner Example"]=false; b.fire("FRIENDLIST_UPDATE")
+clients["owner example"]=nil
+assert(b.PartyLedger.SubmitFeedback("Suggestion","Add another finance view."))
+pump(60)
+assert(b.PartyLedger.FeedbackList()[1].status=="Queued","offline owner leaves report queued")
+clients["owner example"]=a; b.friendState["Owner Example"]=true; b.fire("FRIENDLIST_UPDATE"); pump(100)
+assert(b.PartyLedger.FeedbackList()[1].status=="Delivered","queued report delivered after owner returns")
+assert(a.PartyLedger.FeedbackList()[1].body=="Add another finance view.","owner inbox recovered report")
+
+-- UI smoke test: open real dashboard, navigate to Finances, Feedback, and back.
+a.SlashCmdList.PARTYLEDGERWINDOW("")
+local function clickLabel(env,title)
+  for _,f in ipairs(env.frames) do
+    local fs=rawget(f,"pltext") or rawget(f,"label")
+    if type(fs)=="table" and fs.txt==title and f.shown and f.scripts.OnClick then f.scripts.OnClick(f); return true end
+  end
+  return false
+end
+assert(clickLabel(a,"Finances"),"finances navigation")
+assert(clickLabel(a,"14 days"),"range button")
+assert(clickLabel(a,"Settings"),"settings nav")
+assert(clickLabel(a,"Submit bug / suggestion"),"feedback page")
+assert(clickLabel(a,"Back to Settings"),"feedback back")
+assert(a.PartyLedger.TooltipText("|TInterface\\MoneyFrame\\UI-GoldIcon:0|t |cffffffffTest|r")=="g Test","safe cached tooltip text")
+local PL=a.PartyLedger
+local toc=assert(io.open(root.."PartyLedger.toc","r"))
+local tocVersion=toc:read("*a"):match("## Version:%s*([%d%.]+)")
+toc:close()
+assert(PL.VERSION==tocVersion,"runtime and TOC version must match")
+local d=a.PartyLedgerDB.members["member example"]
+-- Full name lookup deliberately fails for the other party member; GUID matches.
+a.units.party1={name="Member",guid=d.guid}
+a.units.target={name="Member Example",guid="Different-GUID"}
+assert(PL.UnitFor(d)=="party1","GUID lookup and mismatched exact-name rejection")
+a.GetNumPartyMembers=function() return 1 end
+a.rejectUnits={party1=true}
+local native=a.CreateFrame("PlayerModel")
+assert(not PL.BindLiveModel(native,d),"CanSetUnit false is respected")
+a.rejectUnits=nil; a.failUnits={party1=true}
+assert(not PL.BindLiveModel(native,d),"SetUnit returning false is not a successful model")
+a.failUnits=nil
+assert(PL.BindLiveModel(native,d)=="party1" and native.boundUnit=="party1","verified native unit bound")
+a.units.party1.connected=false
+assert(not PL.UnitFor(d),"disconnected party slot not treated as a live model")
+a.units.party1=nil; a.units.target=nil
+local preview=a.CreateFrame("DressUpModel")
+local sample={name="Member Example",race="Night Elf",raceFile="",sex=2,equipment={{slot=1,id=123},{slot=16,id=456},{slot=11,id=333}}}
+local ok,n=PL.LoadPreview(preview,sample)
+assert(ok and n==2 and preview.creatureID==2079 and not preview.displayID,"textured NPC template and visible gear preview; no raw display ID")
+assert(preview.dressed[2][2]=="MAINHANDSLOT","weapon hand slot preserved")
+assert(not PL.ModelCreature({race="Unknown",sex=2}),"unknown race not falsely represented")
+assert(preview.animation==0,"preview always standing")
+assert(PL.ModelCreature({race="Gnome",sex=2})==7954 and PL.ModelCreature({race="Gnome",sex=3})==7955,"gnome preview uses correct NPC template")
+a.pendingCreature=true
+local late=a.CreateFrame("DressUpModel")
+local ok,n=PL.LoadPreview(late,sample)
+assert(ok and n==nil and not PL.PreviewReady(late),"asynchronous creature waits before gear dressing")
+a.pendingCreature=nil
+assert(PL.PreparePreview(late,sample)==2 and late.animation==0,"standing preview dressed once loaded")
+a.failCreature=true
+assert(not PL.LoadPreview(a.CreateFrame("DressUpModel"),sample),"failed creature load rejected")
+a.failCreature=nil
+a.C_Spell={GetSpellInfo=function(ref) if ref=="Enchant Chest - Stamina" or ref==12345 then return {iconID=777,spellID=12345} end end,GetSpellDescription=function(ref) if ref==12345 then return "Adds stamina." end end}
+local recipe={name="Enchant Chest - Stamina",profession="Enchanting",link=""}
+local icon,desc,id=PL.RecipeVisual(recipe)
+assert(icon==777 and desc=="Adds stamina." and id==12345 and PL.IsEnchantRecipe(recipe),"spell icon/description recovered")
+a.C_Spell=nil
+assert(PL.RecipeVisual({icon="Interface\\Icons\\Trade_Engraving"})=="Interface\\Icons\\Trade_Engraving","native cached texture is allowed")
+assert(PL.RecipeVisual({icon="wrong/path"})==nil,"untrusted icon path rejected")
+PL.Notice("temporary"); assert(PL.NoticeText()=="temporary"); pump(8); assert(not PL.NoticeText(),"notice expires")
+PL.Notice("navigation"); assert(clickLabel(a,"Finances")); assert(not PL.NoticeText(),"navigation clears notice")
+assert(clickLabel(a,"Overview"),"overview model UI smoke test")
+a.units.party1={name="Member",guid=d.guid}; a.fire("GROUP_ROSTER_UPDATE"); pump(2)
+assert(#a.chat==0 and #b.chat==0,"patch adds no chat messages")
+for _,f in ipairs(a.frames) do
+  assert(f.animation~=100,"no sleeping animations")
+  assert(f.alpha~=.78,"no offline card dimming")
+  assert(f.displayID==nil,"no untextured default display requests")
+end
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event.")

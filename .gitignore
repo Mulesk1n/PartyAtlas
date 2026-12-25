@@ -1,0 +1,15 @@
+# Never commit game or local player data.
+WTF/
+SavedVariables/
+Logs/
+Cache/
+Screenshots/
+*.lua.bak
+*.bak
+*.log
+.env
+.env.*
+dist/
+__pycache__/
+.DS_Store
+Thumbs.db
