@@ -1191,8 +1191,10 @@ local tapeChild=CreateFrame("Frame",nil,tape)
 tapeChild:SetSize(tapeW,23); tape:SetScrollChild(tapeChild)
 local function tickerText(r)
   local tint=r.pct and (r.pct>0 and "|cff61e69b" or r.pct<0 and "|cffff6d63" or "|cffbcb7a4") or "|cff918a78"
-  local arrow=r.pct and (r.pct>0 and "▲ " or r.pct<0 and "▼ " or "") or ""
-  return "|cffe8c47a"..r.name:upper()..(r.age and r.age>1 and "*" or "").."|r  "..coins(r.price,10).."  "..tint..arrow..pctText(r.pct).."|r"
+  -- The game font lacks the Unicode triangle glyphs. Use tiny RGBA
+  -- addon textures (the same inline icon mechanism as the coin icons).
+  local arrow=r.pct and (r.pct>0 and "|TInterface\\AddOns\\PartyLedger\\Media\\TickerUp:12:12|t " or r.pct<0 and "|TInterface\\AddOns\\PartyLedger\\Media\\TickerDown:12:12|t " or "") or ""
+  return "|cffe8c47a"..r.name:upper()..(r.age and r.age>1 and "*" or "").."|r  "..coins(r.price,10).."  "..arrow..tint..pctText(r.pct).."|r"
 end
 local function newTickerCard(i)
   local c=CreateFrame("Frame",nil,tapeChild)

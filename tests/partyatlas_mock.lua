@@ -281,6 +281,23 @@ assert(clickLabel(a,"Fit data: ON") and clickLabel(a,"Fit data: OFF"),"fit/full 
 local tape=a.PartyAtlasQuoteTape
 local ticker=a.PartyAtlasMarketTicker
 assert(tape and tape:IsVisible(),"native clipped ticker viewport")
+local hasUp,hasDown,hasUnknown=false,false,false
+for _,f in ipairs(a.frames) do
+  local fs=rawget(f,"label")
+  if f.parent==tape.scrollChild and type(fs)=="table" and f:IsVisible() then
+    local txt=fs:GetText()
+    assert(not txt:find("▲",1,true) and not txt:find("▼",1,true),"ticker avoids missing font glyphs")
+    if txt:find("DREAMFOIL",1,true) then hasUp=txt:find("TickerUp:12:12|t",1,true)~=nil end
+    if txt:find("SILK CLOTH",1,true) then hasDown=txt:find("TickerDown:12:12|t",1,true)~=nil end
+    if txt:find("ARCANITE BAR",1,true) then hasUnknown=not txt:find("TickerUp",1,true) and not txt:find("TickerDown",1,true) end
+  end
+end
+assert(hasUp and hasDown and hasUnknown,"green/up, red/down and no-history quote texture choices")
+for _,n in ipairs({"TickerUp","TickerDown"}) do
+  local asset=assert(io.open(root.."Media/"..n..".tga","rb"))
+  local hdr=asset:read(18); asset:close()
+  assert(#hdr==18 and hdr:byte(3)==2 and hdr:byte(13)==32 and hdr:byte(15)==32 and hdr:byte(17)==32,"valid 32-bit arrow asset")
+end
 local offset=tape:GetHorizontalScroll()
 ticker.scripts.OnUpdate(ticker,.1)
 assert(tape:GetHorizontalScroll()>offset,"ticker moves continuously without a click")
@@ -437,4 +454,4 @@ assert(cf.seq>oldRecord.seq and b.PartyLedger.StoreFinance("Wallet Tester",cf),"
 assert(b.PartyLedgerDB.financeHistory["wallet tester"].points[#cf.points][4]==990,"peer correction cumulative totals")
 assert(not c.PartyLedger.FinanceRepairCandidate(),"no automatic or duplicate repair")
 clients["wallet tester"]=nil
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker and pause/wrap, transient zero protection, confirmed history repair and peer acceptance.")
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance.")

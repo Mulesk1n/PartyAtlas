@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.8.6
+- Replace missing ticker arrow font glyphs with packaged green/up and red/down textures.
+
 ## v0.8.5
 - Replace paged Auctionator quotes with a continuous right-to-left ticker tape, auto-looping and pausing on hover.
 - Guard wallet sampling, snapshots and session deltas against transient zero values at login, loading and logout. A genuine zero is recorded after five seconds of stable observation.

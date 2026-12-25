@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.5 — Continuous market ticker
+PARTYATLAS 0.8.6 — Ticker arrow icons
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,11 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.5
+NEW IN 0.8.6
+- Ticker changes show green/up and red/down texture arrows even when the
+  client font does not contain triangle glyphs.
+
+CHANGES INTRODUCED IN 0.8.5
 - The auction price tape scrolls continuously and loops; hover to pause.
 - Wallet reads during logout/loading are ignored; a zero must persist for
   five seconds before recording. Character and session data use guarded reads.

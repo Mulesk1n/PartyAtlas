@@ -1,7 +1,7 @@
 -- Bounded JSON reader. No execution of imported data.
 PartyLedger = {}
 local PL=PartyLedger
-PL.VERSION="0.8.5"
+PL.VERSION="0.8.6"
 function PL.Notice(m)
   PL.LastNotice=tostring(m or "")
   PL.LastNoticeAt=PL.Clock()
