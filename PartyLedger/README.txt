@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.3 — Feedback form hotfix
+PARTYATLAS 0.8.4 — Gold Exchange
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,16 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.3
+NEW IN 0.8.4
+- Finances has a market-style dashboard, a crosshair chart, fit-to-data
+  view, 24-hour range, watch panel, and ranked wallet ledger.
+- A rotating local Auctionator material ticker shows cached per-item prices
+  and change versus the prior recorded day low when compatible history
+  is available. It never scans, posts auctions, or sends market data.
+  Missing prices and comparisons are not invented; * marks older quotes.
+- Existing financial history and private group data are unchanged.
+
+CHANGES INTRODUCED IN 0.8.3
 - The report editor focuses when opened or clicked, retains drafts through
   UI refreshes, and clears only after a successful submission.
 

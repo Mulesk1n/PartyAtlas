@@ -187,8 +187,10 @@ local partyButton=button(side,10,H-90,150,32,"Group settings",function() switch(
 -- Recycle render objects instead of creating a new set of frames every update.
 local pools={box={},text={},item={},model={},action={}}
 local modelCards={}
-local financeGraph=CreateFrame("Frame",nil,canvas)
+local financeGraph=CreateFrame("Frame","PartyAtlasGoldChart",canvas)
 financeGraph:Hide()
+local financeTicker=CreateFrame("Frame","PartyAtlasMarketTicker",canvas)
+financeTicker:Hide()
 feedbackInput=CreateFrame("Frame",nil,canvas)
 position(feedbackInput,canvas,8,174,CW-16,156)
 fill(feedbackInput,colors.dark); edge(feedbackInput,colors.border)
@@ -249,7 +251,7 @@ local function acquire(kind,parent)
 end
 local function wipe()
   for _,m in pairs(modelCards) do m.host:Hide() end
-  if view~="Finances" then financeGraph:Hide() end
+  if view~="Finances" then financeGraph:Hide(); financeTicker:Hide() end
   if view~="Feedback" then
     if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end
     if feedbackInput:IsShown() then feedbackInput:Hide() end
@@ -1085,15 +1087,23 @@ local function listPage(entries)
   end
   return math.max(y,detailEnd)
 end
--- Finances uses observed wallet history, not synthetic values. The live cached
--- balance, if newer than the last history packet, is marked as untracked.
+-- Finances: a dark exchange board over the same observed wallet history.
 local financeDays=7
+local financeFit=true
 local financeHidden,financePaletteByKey={},{}
-local financePalette={{.68,.56,.89},{.85,.68,.46},{.40,.76,.94},{.50,.78,.49},{.92,.53,.56},{.95,.75,.36},{.48,.79,.75},{.88,.68,.91},{.75,.81,.51},{.65,.68,.93}}
+local financePalette={{.76,.61,1},{1,.75,.43},{.33,.82,1},{.45,.91,.55},{1,.52,.61},{1,.88,.40},{.42,.84,.76},{.93,.62,.96},{.79,.88,.50},{.72,.75,.98}}
+local market={bg={.047,.056,.052,1},card={.105,.111,.091,1},grid={.16,.20,.16,1},border={.34,.29,.18,1},row={.084,.092,.076,1},rowAlt={.106,.114,.093,1},up={.38,.90,.59,1},down={1,.43,.39,1}}
 local financeLineCount,financeDotsCount=0,0
 local financeLines,financeDots={},{}
 local financeDraw=nil
 local financeHoverAt=0
+local crossV=financeGraph:CreateTexture(nil,"OVERLAY")
+local crossH=financeGraph:CreateTexture(nil,"OVERLAY")
+local function paintTexture(t,c)
+  if t.SetColorTexture then t:SetColorTexture(rgba(c)) else t:SetTexture("Interface\\Buttons\\WHITE8X8"); t:SetVertexColor(rgba(c)) end
+end
+paintTexture(crossV,{.88,.77,.51,.75}); paintTexture(crossH,{.88,.77,.51,.48})
+crossV:Hide(); crossH:Hide()
 local function financeColor(k)
   if not financePaletteByKey[k] then
     financePaletteByKey[k]=financePalette[(financeLineCount%#financePalette)+1]; financeLineCount=financeLineCount+1
@@ -1104,14 +1114,14 @@ local function graphClear()
   for _,l in pairs(financeLines) do l:Hide() end
   for _,v in ipairs(financeDots) do v:Hide() end
   financeDotsCount=0
+  crossV:Hide(); crossH:Hide()
 end
 local function graphDot(x,y,c,sz)
   financeDotsCount=financeDotsCount+1
   local p=financeDots[financeDotsCount]
   if not p then p=financeGraph:CreateTexture(nil,"ARTWORK"); financeDots[financeDotsCount]=p end
   position(p,financeGraph,x-(sz or 3)/2,y-(sz or 3)/2,sz or 3,sz or 3)
-  if p.SetColorTexture then p:SetColorTexture(rgba(c)) else p:SetTexture("Interface\\Buttons\\WHITE8X8"); p:SetVertexColor(rgba(c)) end
-  p:Show()
+  paintTexture(p,c); p:Show()
 end
 local lineUsed=0
 local function graphLine(x1,y1,x2,y2,c)
@@ -1123,15 +1133,14 @@ local function graphLine(x1,y1,x2,y2,c)
       local ok=pcall(function()
         l:SetStartPoint("TOPLEFT",financeGraph,x1,-y1)
         l:SetEndPoint("TOPLEFT",financeGraph,x2,-y2)
-        l:SetThickness(2.3)
-        l:SetColorTexture(rgba(c)); l:Show()
+        l:SetThickness(2.5); l:SetColorTexture(rgba(c)); l:Show()
       end)
       if ok then return end
       l:Hide()
     end
   end
   -- Legacy clients without CreateLine: use bounded textured line samples.
-  local n=math.max(1,math.ceil(math.sqrt((x2-x1)^2+(y2-y1)^2)/5))
+  local n=math.max(1,math.ceil(math.sqrt((x2-x1)^2+(y2-y1)^2)/3))
   for i=0,n do local f=i/n; graphDot(x1+(x2-x1)*f,y1+(y2-y1)*f,c,3) end
 end
 local function graphDate(t,span)
@@ -1140,7 +1149,106 @@ end
 local function graphStamp(t)
   return try(date,"%m/%d %H:%M",t) or tostring(t)
 end
+local function changeColor(n)
+  return n and (n>0 and market.up or n<0 and market.down or colors.muted) or colors.dim
+end
+local function signed(n,size)
+  return n~=nil and ((n>0 and "+" or "")..coins(n,size)) or "—"
+end
+local function quote(n)
+  if n==nil then return "—" end
+  local g=n/10000
+  if g>=1000000 then return string.format("%.2fm",g/1000000)
+  elseif g>=10000 then return string.format("%.2fk",g/1000)
+  elseif g>=1000 then return string.format("%.1f",g)
+  else return string.format("%.2f",g) end
+end
+-- A return is only meaningful for a positive real starting balance and a
+-- reconciled tracked end balance. Cache-only observations never imply returns.
+local function returnPct(r)
+  local first,last=r.points[1],r.points[#r.points]
+  if not first or not last or first[2]<=0 or r.net==nil or last[2]-first[2]~=r.net or r.balance~=last[2] then return nil end
+  return 100*r.net/first[2]
+end
+local function pctText(n)
+  if n==nil then return "—" end
+  return string.format("%+.2f%%",n)
+end
+-- Rotating read-only ticker. All slots are persistent; advancing the
+-- quotes does not repaint the chart or alter the selected player lines.
+local tickerRows,tickerState,tickerAt={},nil,nil
+local tickerOffset,tickerElapsed=1,0
+local tickerCards={}
+position(financeTicker,canvas,0,0,CW,65)
+fill(financeTicker,market.bg); edge(financeTicker,market.border)
+local tickerTitle=font(financeTicker,10,colors.gold); position(tickerTitle,financeTicker,10,3,450,17)
+tickerTitle:SetText("AUCTION HOUSE   /   LAST SCANNED UNIT PRICES")
+local tickerStatus=font(financeTicker,10,colors.dim,"RIGHT"); position(tickerStatus,financeTicker,455,3,CW-530,17)
+local function tickerRead(force)
+  local t=PL.Clock()
+  if not tickerAt or force or t-tickerAt>=12 then
+    tickerRows,tickerState=PL.MarketQuotes(); tickerAt=t
+    if tickerOffset>#tickerRows then tickerOffset=1 end
+  end
+end
+local function tickerPaint()
+  local n=#tickerRows
+  if n==0 then
+    tickerStatus:SetText(tickerState=="unavailable" and "Auctionator unavailable" or "Run an Auctionator scan to populate prices")
+  else tickerStatus:SetText("vs prior recorded day low  •  "..n.." watched quotes") end
+  for i,c in ipairs(tickerCards) do
+    local r=n>=i and tickerRows[(tickerOffset+i-2)%n+1] or nil
+    c.row=r
+    if r then
+      c:Show()
+      c.name:SetText(r.name..(r.age and r.age>1 and " *" or ""))
+      c.value:SetText(coins(r.price,9))
+      c.delta:SetText(r.pct~=nil and pctText(r.pct) or "—")
+      c.delta:SetTextColor(rgba(changeColor(r.pct)))
+    else c:Hide() end
+  end
+end
+local function advanceTicker(delta)
+  if #tickerRows>0 then tickerOffset=(tickerOffset-1+delta)%#tickerRows+1 end
+  tickerElapsed=0; tickerPaint()
+end
+local prevQuote=button(financeTicker,CW-62,3,24,17,"<",function() tickerRead(false); advanceTicker(-5) end,market.row)
+local nextQuote=button(financeTicker,CW-34,3,24,17,">",function() tickerRead(false); advanceTicker(5) end,market.row)
+local tw=(CW-20-4*5)/5
+for i=1,5 do
+  local c=staticBox(financeTicker,10+(i-1)*(tw+5),23,tw,36,market.card); edge(c,market.border)
+  c.name=font(c,10,colors.muted); position(c.name,c,7,1,tw-14,14)
+  c.value=font(c,12,colors.gold); position(c.value,c,7,16,tw-72,18)
+  c.delta=font(c,11,colors.dim,"RIGHT"); position(c.delta,c,tw-68,16,61,18)
+  c:EnableMouse(true)
+  c:SetScript("OnEnter",function(self)
+    local r=self.row
+    if not r or not GameTooltip then return end
+    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:ClearLines()
+    GameTooltip:AddLine(r.name,.91,.74,.43)
+    GameTooltip:AddDoubleLine("Last scanned unit price",coins(r.price))
+    GameTooltip:AddLine(r.age~=nil and ("Price age: "..r.age.." day(s)") or "Price age unavailable",.76,.72,.62)
+    if r.prior then
+      GameTooltip:AddDoubleLine("Prior recorded day low",coins(r.prior))
+      GameTooltip:AddLine("Compared to the previous recorded day ("..r.gap.." day gap).",.76,.72,.62)
+      GameTooltip:AddDoubleLine("Price change",pctText(r.pct),.76,.72,.62,rgba(changeColor(r.pct)))
+    else GameTooltip:AddLine("No comparable earlier daily low.",.76,.72,.62) end
+    GameTooltip:AddLine("Auctionator local cache • not live listings",.59,.55,.47)
+    GameTooltip:Show()
+  end)
+  c:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  c:Hide(); tickerCards[i]=c
+end
+financeTicker:SetScript("OnUpdate",function(self,dt)
+  if not self:IsVisible() then return end
+  tickerElapsed=tickerElapsed+dt
+  if tickerElapsed>=8 then
+    if try(self.IsMouseOver,self) then tickerElapsed=8; return end
+    tickerRead(false); advanceTicker(#tickerRows>5 and 5 or 0)
+  end
+end)
 local function financePage(entries)
+  tickerRead(false); tickerPaint(); financeTicker:Show()
   local now=math.floor(PL.Now())
   local from=now-financeDays*86400
   if financeDays==0 then
@@ -1151,120 +1259,181 @@ local function financePage(entries)
       if r.legacy then from=math.min(from,r.legacy[1]) end
     end
   end
-  local rows,total,net,knownCount,richest,max= {},0,0,0,nil,0
-  local partial=false
+  local rows,total,net,earned,spent,knownCount,richest,max={},0,0,0,0,0,nil,0
+  local anyNet,partial,earliest,latest=false,false,nil,nil
+  local function observe(p)
+    if not p or p[1]<from or p[1]>now then return end
+    earliest=math.min(earliest or p[1],p[1]); latest=math.max(latest or p[1],p[1]); max=math.max(max,p[2])
+  end
   for _,e in ipairs(entries) do
     local f=PL.FinanceFor(e.d,from,now)
-    f.key=e.key; f.name=displayName(e.d); f.color=financeColor(e.key)
+    f.key=e.key; f.name=displayName(e.d); f.color=financeColor(e.key); f.pct=returnPct(f)
     if f.balance~=nil then total=total+f.balance; knownCount=knownCount+1; if not richest or f.balance>richest.balance then richest=f end end
-    if f.net~=nil then net=net+f.net else partial=true end
+    if f.net~=nil then anyNet=true; net=net+f.net; earned=earned+(f.earned or 0); spent=spent+(f.spent or 0) else partial=true end
     if f.partial then partial=true end
     if not financeHidden[e.key] then
-      for _,p in ipairs(f.points) do max=math.max(max,p[2]) end
-      if f.legacy and f.legacy[1]>=from then max=math.max(max,f.legacy[2]) end
-      if f.latest then max=math.max(max,f.latest[2]) end
+      for _,p in ipairs(f.points) do observe(p) end
+      observe(f.legacy); observe(f.latest)
     end
     rows[#rows+1]=f
   end
-  local mw=(CW-24)/3
-  local function metric(i,k,v,sub,tint)
-    local p=rect(canvas,(i-1)*(mw+12),0,mw,77,colors.card); edge(p,colors.border)
-    label(p,12,6,mw-24,18,k,11,colors.muted)
-    label(p,12,25,mw-24,28,v,22,tint or colors.gold)
-    label(p,12,55,mw-24,16,sub or "",11,colors.dim)
+  local mw=(CW-30)/4
+  local function metric(i,k,v,sub,tint,accent)
+    local p=rect(canvas,(i-1)*(mw+10),75,mw,82,market.card); edge(p,market.border)
+    rect(p,0,0,mw,2,accent or colors.gold)
+    label(p,12,9,mw-24,17,k,10,colors.muted)
+    label(p,12,28,mw-24,28,v,20,tint or colors.gold)
+    label(p,12,58,mw-24,16,sub or "",10,colors.dim)
   end
-  metric(1,"GROUP GOLD",knownCount>0 and coins(total,14) or "—",knownCount.." of "..#rows.." balances available")
-  local anyNet=false; for _,r in ipairs(rows) do if r.net~=nil then anyNet=true end end
-  metric(2,"NET CHANGE",anyNet and ((net>0 and "+" or "")..coins(net,14)) or "—",partial and "Partial history • tracked changes only" or "Across selected period",net<0 and {.94,.49,.43} or colors.green)
-  metric(3,"HIGHEST BALANCE",richest and coins(richest.balance,14) or "—",richest and richest.name or "No balance yet")
-  local panel=rect(canvas,0,91,CW,346,colors.card); edge(panel,colors.border)
-  label(panel,12,7,340,29,"Gold history",18,colors.gold)
-  for i,days in ipairs({7,14,30,0}) do
-    local d=days; local b=action(panel,CW-376+(i-1)*90,9,84,28,d==0 and "All time" or d.." days",function() financeDays=d; dirty=true; render() end)
-    if financeDays==d then fill(b,{.32,.24,.12,1}); edge(b,colors.gold) end
+  metric(1,"GROUP GOLD",knownCount>0 and coins(total,12) or "—",knownCount.."/"..#rows.." wallets available")
+  metric(2,"NET WALLET FLOW",anyNet and signed(net,12) or "—",partial and "Partial • tracked only" or "Selected period",changeColor(anyNet and net or nil),changeColor(anyNet and net or nil))
+  metric(3,"GOLD MOVEMENT",anyNet and coins(earned+spent,12) or "—",anyNet and ("In "..quote(earned).."g  /  Out "..quote(spent).."g") or "No tracked changes",colors.gold)
+  metric(4,"TOP HOLDER",richest and coins(richest.balance,12) or "—",richest and richest.name or "No balance yet",richest and richest.color or colors.gold,richest and richest.color or colors.gold)
+  local railW=226
+  local plotW=CW-railW-30
+  local plotH=294
+  local panelH=math.max(388,110+math.max(1,#rows)*47)
+  local panel=rect(canvas,0,169,CW,panelH,market.bg); edge(panel,market.border)
+  label(panel,13,8,320,31,"Gold Exchange",20,colors.gold)
+  label(panel,14,37,315,16,"WALLET BALANCES  /  GOLD",10,colors.dim)
+  local rangeX=CW-486
+  for i,days in ipairs({1,7,14,30,0}) do
+    local d=days; local b=action(panel,rangeX+(i-1)*74,12,70,25,d==0 and "All time" or d==1 and "24 hours" or d.." days",function() financeDays=d; dirty=true; render() end)
+    if financeDays==d then fill(b,{.29,.23,.12,1}); edge(b,colors.gold); b.label:SetTextColor(rgba(colors.gold)) else edge(b,market.border) end
   end
-  local gw,gh=CW-24,245
-  position(financeGraph,panel,12,43,gw,gh); financeGraph:Show()
-  graphClear(); lineUsed=0
-  local left,right,top,bottom=78,gw-16,8,gh-28
+  local fit=action(panel,CW-106,12,93,25,financeFit and "Fit data: ON" or "Fit data: OFF",function() financeFit=not financeFit; dirty=true; render() end)
+  edge(fit,financeFit and colors.gold or market.border); fit.label:SetTextColor(rgba(financeFit and colors.gold or colors.muted))
+  -- Fit to actual timestamps in the selected range, never stretch a single
+  -- observation into an invented line or imply missing history is zero.
+  local graphFrom,graphTo=from,now
+  if financeFit and earliest and latest then
+    local pad=math.max(1800,math.floor((latest-earliest)*.045))
+    graphFrom=math.max(from,earliest-pad); graphTo=math.min(now,latest+pad)
+    if graphTo-graphFrom<1800 then graphFrom=math.max(from,graphTo-1800) end
+  end
+  if graphTo<=graphFrom then graphFrom=graphTo-1 end
+  position(financeGraph,panel,12,58,plotW,plotH); financeGraph:Show()
+  fill(financeGraph,market.bg); graphClear(); lineUsed=0
+  local left,right,top,bottom=10,plotW-62,12,plotH-28
   local step=10000
-  if max>0 then local raw=max/4; local pow=10^math.floor(math.log(raw)/math.log(10)); local n=raw/pow; step=(n<=1 and 1 or n<=2 and 2 or n<=5 and 5 or 10)*pow; step=math.max(100,step) end
-  local ceiling=math.max(step,math.ceil(max/step)*step)
-  local function xx(t) return left+math.max(0,math.min(1,(t-from)/math.max(1,now-from)))*(right-left) end
-  local function yy(v) return bottom-math.max(0,math.min(1,v/ceiling))*(bottom-top) end
-  for v=0,ceiling,step do
-    local y=yy(v); rect(financeGraph,left,y,right-left,1,colors.border)
-    label(financeGraph,0,y-8,left-8,16,coins(v,9),10,colors.muted,"RIGHT")
+  if max>0 then
+    local raw=max/5; local pow=10^math.floor(math.log(raw)/math.log(10)); local n=raw/pow
+    step=math.max(100,(n<=1 and 1 or n<=2 and 2 or n<=5 and 5 or 10)*pow)
   end
-  for j=0,5 do
-    local x=left+j*(right-left)/5; local stamp=math.floor(from+j*(now-from)/5)
-    label(financeGraph,math.max(0,math.min(gw-126,x-63)),bottom+5,126,17,graphDate(stamp,now-from),11,colors.muted,"CENTER")
+  local ceiling=math.max(step,math.ceil(max/step)*step)
+  local function xx(t) return left+math.max(0,math.min(1,(t-graphFrom)/math.max(1,graphTo-graphFrom)))*(right-left) end
+  local function yy(v) return bottom-math.max(0,math.min(1,v/ceiling))*(bottom-top) end
+  local ticks=6
+  for i=0,ticks do
+    local x=left+(right-left)*i/ticks
+    rect(financeGraph,x,top,1,bottom-top,market.grid)
+    local span=graphTo-graphFrom
+    local stamp=math.floor(graphFrom+i*span/ticks)
+    local width=100
+    label(financeGraph,math.max(0,math.min(plotW-width,x-width/2)),bottom+5,width,17,graphDate(stamp,span),10,colors.muted,"CENTER")
+  end
+  for v=0,ceiling,step do
+    local y=yy(v); rect(financeGraph,left,y,right-left,1,market.grid)
+    label(financeGraph,right+7,y-8,plotW-right-9,16,coins(v,8),10,colors.muted,"RIGHT")
   end
   local shown=0
   for _,r in ipairs(rows) do
     if not financeHidden[r.key] then
       local pts=r.points
-      if #pts>0 then shown=shown+1 end
       local stride=math.max(1,math.ceil(#pts/150))
       local prev
       for i,p in ipairs(pts) do
-        if i==1 or i==#pts or i%stride==0 then
+        if p[1]>=graphFrom and p[1]<=graphTo and (i==1 or i==#pts or i%stride==0) then
           local x,y=xx(p[1]),yy(p[2])
-          if prev then graphLine(prev[1],prev[2],x,y,r.color) end
+          if prev then graphLine(prev[1],prev[2],x,y,r.color) else graphDot(x,y,r.color,4) end
           prev={x,y}
         end
       end
-      if prev then graphDot(prev[1],prev[2],r.color,5) end
-      if r.legacy and r.legacy[1]>=from and r.legacy[1]<=now then graphDot(xx(r.legacy[1]),yy(r.legacy[2]),r.color,8); graphDot(xx(r.legacy[1]),yy(r.legacy[2]),colors.card,4); shown=shown+1 end
-      if r.latest and r.latest[1]>=from then graphDot(xx(r.latest[1]),yy(r.latest[2]),r.color,8); graphDot(xx(r.latest[1]),yy(r.latest[2]),colors.card,4) end
+      if prev then graphDot(prev[1],prev[2],r.color,7); shown=shown+1 end
+      for _,p in pairs({r.legacy,r.latest}) do
+        if p and p[1]>=graphFrom and p[1]<=graphTo then
+          graphDot(xx(p[1]),yy(p[2]),r.color,8); graphDot(xx(p[1]),yy(p[2]),market.bg,4); shown=shown+1
+        end
+      end
     end
   end
-  financeDraw={rows=rows,left=left,right=right,top=top,bottom=bottom,from=from,now=now}
-  if shown==0 then label(financeGraph,left,top,right-left,bottom-top,"No recorded balances in this period.",14,colors.dim,"CENTER") end
-  label(panel,12,294,CW-24,19,"Click players to toggle lines. Hollow squares = cached snapshots; hover for recorded date and balance.",11,colors.muted)
-  local legendY=316
+  financeDraw={rows=rows,left=left,right=right,top=top,bottom=bottom,from=graphFrom,now=graphTo}
+  if shown==0 then label(financeGraph,left,top,right-left,bottom-top,"No recorded balances for visible players.",13,colors.dim,"CENTER") end
+  local railX=CW-railW-9
+  local rail=rect(panel,railX,53,railW,panelH-64,market.card); edge(rail,market.border)
+  label(rail,10,7,railW-20,18,"MARKET WATCH",11,colors.gold)
+  label(rail,10,25,railW-20,15,"Gold  •  Tracked change",10,colors.dim)
   for i,r in ipairs(rows) do
-    local key=r.key; local col=(i-1)%5; local row=math.floor((i-1)/5); local w=(CW-24)/5
-    local b=action(panel,12+col*w,legendY+row*30,w-6,25,(financeHidden[key] and "Show " or "Hide ")..r.name,function() financeHidden[key]=not financeHidden[key]; dirty=true; render() end)
-    b.label:SetTextColor(rgba(financeHidden[key] and colors.dim or r.color))
+    local key=r.key; local hidden=financeHidden[key]
+    local b=action(rail,5,43+(i-1)*47,railW-10,44,"",function() financeHidden[key]=not financeHidden[key]; dirty=true; render() end)
+    fill(b,i%2==1 and market.row or market.rowAlt)
+    rect(b,0,0,3,44,hidden and colors.dim or r.color)
+    label(b,9,3,railW-34,17,(hidden and "+ " or "− ")..r.name,11,hidden and colors.dim or r.color)
+    label(b,9,22,88,17,r.balance and quote(r.balance).."g" or "—",13,hidden and colors.dim or colors.white)
+    label(b,95,22,railW-116,17,signed(r.net,8),11,hidden and colors.dim or changeColor(r.net),"RIGHT")
   end
-  local ph=legendY+math.max(1,math.ceil(#rows/5))*30+4; panel:SetHeight(ph)
-  local y=91+ph+12
-  label(canvas,0,y,CW,28,"Player breakdown",18,colors.gold); y=y+32
-  local cols={{0,270,"Player"},{275,165,"Balance"},{445,165,"Earned"},{615,165,"Spent"},{785,CW-785,"Net change"}}
-  for _,c in ipairs(cols) do label(canvas,c[1]+6,y,c[2]-12,23,c[3],12,colors.muted,c[1]==0 and "LEFT" or "RIGHT") end
-  y=y+25
-  for _,r in ipairs(rows) do
-    local p=rect(canvas,0,y,CW,32,colors.dark)
-    label(p,6,0,258,32,r.name..(r.partial and " *" or ""),13,r.color)
-    label(p,281,0,153,32,r.balance~=nil and coins(r.balance) or "—",13,colors.gold,"RIGHT")
-    label(p,451,0,153,32,r.earned~=nil and ("+"..coins(r.earned)) or "—",13,colors.green,"RIGHT")
-    label(p,621,0,153,32,r.spent~=nil and ("-"..coins(r.spent)) or "—",13,{.94,.49,.43},"RIGHT")
-    label(p,791,0,CW-797,32,r.net~=nil and ((r.net>0 and "+" or "")..coins(r.net)) or "—",13,r.net and r.net<0 and {.94,.49,.43} or colors.green,"RIGHT")
-    y=y+34
+  if #rows==0 then label(rail,10,47,railW-20,27,"No wallets yet",11,colors.dim) end
+  label(panel,14,354,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
+  local y=169+panelH+12
+  label(canvas,0,y,340,27,"Market ledger",18,colors.gold)
+  label(canvas,340,y,CW-340,27,partial and "* Partial history • tracked period" or "Selected period",11,colors.dim,"RIGHT")
+  y=y+31
+  -- Rank by the most recently observed balance, without disturbing chart
+  -- colors or visibility. Percentages describe reconciled tracked change.
+  local ranked={}
+  for _,r in ipairs(rows) do ranked[#ranked+1]=r end
+  table.sort(ranked,function(a,b)
+    if a.balance==b.balance then return a.name<b.name end
+    if a.balance==nil then return false elseif b.balance==nil then return true end
+    return a.balance>b.balance
+  end)
+  local cols={{0,45,"#","CENTER"},{45,224,"Player","LEFT"},{269,166,"Balance","RIGHT"},{435,151,"Inflow","RIGHT"},{586,151,"Outflow","RIGHT"},{737,166,"Net flow","RIGHT"},{903,CW-903,"Change %","RIGHT"}}
+  local head=rect(canvas,0,y,CW,25,market.card); edge(head,market.border)
+  for _,c in ipairs(cols) do label(head,c[1]+5,0,c[2]-10,25,c[3],11,colors.muted,c[4]) end
+  y=y+27
+  for i,r in ipairs(ranked) do
+    local p=rect(canvas,0,y,CW,30,i%2==1 and market.row or market.rowAlt)
+    rect(p,0,0,3,30,r.color)
+    label(p,5,0,35,30,r.balance~=nil and tostring(i) or "—",11,colors.dim,"CENTER")
+    label(p,50,0,214,30,r.name..(r.partial and " *" or ""),12,r.color)
+    label(p,274,0,156,30,r.balance~=nil and coins(r.balance,10) or "—",12,colors.gold,"RIGHT")
+    label(p,440,0,141,30,r.earned~=nil and ("+"..coins(r.earned,10)) or "—",12,market.up,"RIGHT")
+    label(p,591,0,141,30,r.spent~=nil and ("-"..coins(r.spent,10)) or "—",12,market.down,"RIGHT")
+    label(p,742,0,156,30,signed(r.net,10),12,changeColor(r.net),"RIGHT")
+    label(p,908,0,CW-913,30,pctText(r.pct),12,changeColor(r.pct),"RIGHT")
+    y=y+32
   end
-  y=y+wrapped(canvas,4,y+5,CW-8,"* Partial history. Earned/spent = observed wallet changes (including transfers), not profit. Older cached balances are isolated points; history starts with this update. Recent records consolidate into 5-minute, hourly and daily summaries.",11,colors.dim)
+  y=y+wrapped(canvas,4,y+5,CW-8,"* Partial history. Inflow/outflow includes transfers, not profit. Change % requires a nonzero tracked starting balance and a reconciled ending balance. Cached snapshots remain isolated; fit data only changes the chart view.",11,colors.dim)
   return y+28
 end
+local function clearFinanceHover()
+  crossV:Hide(); crossH:Hide()
+  if GameTooltip then GameTooltip:Hide() end
+end
 financeGraph:EnableMouse(true)
-financeGraph:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-financeGraph:SetScript("OnHide",function() if financeDraw and GameTooltip and try(financeGraph.IsMouseOver,financeGraph) then GameTooltip:Hide() end end)
+financeGraph:SetScript("OnLeave",clearFinanceHover)
+financeGraph:SetScript("OnHide",function() crossV:Hide(); crossH:Hide(); if financeDraw and GameTooltip and try(financeGraph.IsMouseOver,financeGraph) then GameTooltip:Hide() end end)
 financeGraph:SetScript("OnUpdate",function(self,dt)
   if not financeDraw or not GameTooltip or not try(self.IsMouseOver,self) then return end
-  financeHoverAt=financeHoverAt+dt; if financeHoverAt<.12 then return end; financeHoverAt=0
-  local cx=try(GetCursorPosition); local l=self:GetLeft(); local scale=self:GetEffectiveScale() or 1
-  if not cx or not l or scale<=0 then return end
-  local g=financeDraw; local x=cx/scale-l
-  if x<g.left or x>g.right then GameTooltip:Hide(); return end
+  financeHoverAt=financeHoverAt+dt; if financeHoverAt<.08 then return end; financeHoverAt=0
+  local cx,cy=GetCursorPosition()
+  local l,topp=self:GetLeft(),self:GetTop()
+  local scale=self:GetEffectiveScale() or 1
+  if not cx or not cy or not l or not topp or scale<=0 then return end
+  local g=financeDraw; local x,y=cx/scale-l,topp-cy/scale
+  if x<g.left or x>g.right or y<g.top or y>g.bottom then clearFinanceHover(); return end
+  position(crossV,self,x,g.top,1,g.bottom-g.top); crossV:Show()
+  position(crossH,self,g.left,y,g.right-g.left,1); crossH:Show()
   local t=g.from+(x-g.left)/(g.right-g.left)*(g.now-g.from)
   GameTooltip:SetOwner(self,"ANCHOR_CURSOR")
-  GameTooltip:ClearLines(); GameTooltip:AddLine("Gold history • "..graphStamp(math.floor(t)),.91,.74,.43)
+  GameTooltip:ClearLines(); GameTooltip:AddLine("Gold Exchange  •  "..graphStamp(math.floor(t)),.91,.74,.43)
   for _,r in ipairs(g.rows) do
     if not financeHidden[r.key] then
       local best
-      for _,p in ipairs(r.points) do if not best or math.abs(p[1]-t)<math.abs(best[1]-t) then best=p end end
-      for _,p in pairs({r.legacy,r.latest}) do if p and p[1]>=g.from and (not best or math.abs(p[1]-t)<math.abs(best[1]-t)) then best=p end end
-      if best then GameTooltip:AddDoubleLine(r.name.."  "..graphStamp(best[1])..((best==r.legacy or best==r.latest) and " (cached)" or ""),coins(best[2]),rgba(r.color)) else GameTooltip:AddLine(r.name..": no record in period",.59,.55,.47) end
+      for _,p in ipairs(r.points) do if p[1]>=g.from and p[1]<=g.now and (not best or math.abs(p[1]-t)<math.abs(best[1]-t)) then best=p end end
+      for _,p in pairs({r.legacy,r.latest}) do if p and p[1]>=g.from and p[1]<=g.now and (not best or math.abs(p[1]-t)<math.abs(best[1]-t)) then best=p end end
+      if best then GameTooltip:AddDoubleLine(r.name.."  "..graphStamp(best[1])..((best==r.legacy or best==r.latest) and " (cached)" or ""),coins(best[2]),rgba(r.color))
+      else GameTooltip:AddLine(r.name..": no record in period",.59,.55,.47) end
     end
   end
   GameTooltip:Show()

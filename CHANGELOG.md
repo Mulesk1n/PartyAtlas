@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.4
+- Redesign Finances as a gold exchange with a rotating Auctionator price ticker, market watch, crosshair chart, fit-to-data zoom, 24-hour range, and ranked wallet ledger.
+- Read local Auctionator unit prices and, when compatible history is available, compare with the previous recorded day low; missing prices or comparisons stay blank. No additional scans, sharing or chat output.
+- Preserve existing wallet history and sync.
+
 ## v0.8.3
 - Fix the bug/suggestion form so the report editor receives mouse and keyboard focus.
 - Keep the draft intact during sync refreshes and page changes; clear only on successful submission.

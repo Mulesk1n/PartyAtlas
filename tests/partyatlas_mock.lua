@@ -57,7 +57,7 @@ local function newClient(name,money,db)
   end
   function methods:IsShown() return self.shown end
   function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
-  function methods:IsMouseOver() return false end
+  function methods:IsMouseOver() return self.mouseOver==true end
   function methods:GetVerticalScroll() return self.scroll or 0 end
   function methods:SetVerticalScroll(v) self.scroll=v end
   function methods:GetVerticalScrollRange() return 2000 end
@@ -73,6 +73,7 @@ local function newClient(name,money,db)
   function methods:GetName() return self.objectName end
   function methods:GetEffectiveScale() return 1 end
   function methods:GetLeft() return 0 end
+  function methods:GetTop() return self.h end
   function methods:ClearLines() self.lines=0 end
   function methods:NumLines() return self.lines or 0 end
   function methods:AddLine() self.lines=(self.lines or 0)+1 end
@@ -111,6 +112,7 @@ local function newClient(name,money,db)
   env.SlashCmdList={}; env.UISpecialFrames={}
   env.DEFAULT_CHAT_FRAME={AddMessage=function(_,m) env.chat[#env.chat+1]=m end}
   env.print=function(...) error("Unexpected chat print") end
+  env.GetCursorPosition=function() return 200,150 end
   env.GetTime=function() return clock end
   env.GetServerTime=function() return stamp+math.floor(clock) end
   env.time=env.GetServerTime; env.date=os.date
@@ -150,7 +152,7 @@ local function newClient(name,money,db)
     return true
   end
   env.PartyLedgerDB=clone(db)
-  for _,f in ipairs({"Codec.lua","Finance.lua","Feedback.lua","PartyLedger.lua","Sync.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
     assert(loadfile(root..f,"t",env))()
   end
   env.fire=function(event,...)
@@ -246,9 +248,37 @@ local function clickLabel(env,title)
   end
   return false
 end
+-- Mock Auctionator cache: unordered daily records, a negative mover,
+-- missing history, and a price with no cached quote. Never issue a scan.
+local priceById={[13463]=45000,[4306]=900,[12360]=250000}
+local historyById={
+  ["13463"]={{rawDay="19",minSeen=30000},{rawDay="21",minSeen=44000},{rawDay="20",minSeen=40000}},
+  ["4306"]={{rawDay=30,minSeen=1000},{rawDay=32,minSeen=900}},
+  ["12360"]={{rawDay=32,minSeen=250000}}
+}
+a.Auctionator={API={v1={GetAuctionPriceByItemID=function(_,id) return priceById[id] end,GetAuctionAgeByItemID=function() return 0 end}},Database={GetPriceHistory=function(_,id) return historyById[id] or {} end}}
+local quotes,state=a.PartyLedger.MarketQuotes()
+assert(state=="ready" and #quotes==3,"market uses cached price API only")
+assert(quotes[1].id==13463 and math.abs(quotes[1].pct-12.5)<.0001 and quotes[1].prior==40000,"prior distinct day, not order or first day")
+assert(quotes[2].id==4306 and quotes[2].pct==-10 and quotes[2].gap==2,"negative mover across missing day")
+assert(quotes[3].id==12360 and quotes[3].pct==nil,"single price shows no invented movement")
+local blank,missing=b.PartyLedger.MarketQuotes()
+assert(#blank==0 and missing=="unavailable","safe without Auctionator")
 assert(clickLabel(a,"Finances"),"finances navigation")
+assert(a.PartyAtlasMarketTicker:IsVisible(),"ticker visible on the exchange")
 assert(clickLabel(a,"14 days"),"range button")
+assert(clickLabel(a,"24 hours"),"intraday range button")
+assert(clickLabel(a,"Fit data: ON") and clickLabel(a,"Fit data: OFF"),"fit/full time range toggle")
+assert(clickLabel(a,">"),"ticker advance")
+assert(clickLabel(a,"<"),"ticker reverse")
+local chart=a.PartyAtlasGoldChart
+assert(chart:IsVisible(),"exchange chart visible")
+chart.mouseOver=true; chart.scripts.OnUpdate(chart,1)
+assert(a.GameTooltip:IsShown() and a.GameTooltip:NumLines()>1,"chart hover quotes recorded balances")
+chart.mouseOver=false; chart.scripts.OnLeave()
+assert(not a.GameTooltip:IsShown(),"chart hover clears on leave")
 assert(clickLabel(a,"Settings"),"settings nav")
+assert(not a.PartyAtlasMarketTicker:IsVisible(),"ticker hidden outside exchange")
 assert(clickLabel(a,"Submit bug / suggestion"),"feedback page")
 local editor=a.PartyAtlasFeedbackEditBox
 assert(editor and editor.mouse and editor:HasFocus() and editor:IsVisible(),"feedback editor opens with keyboard focus")
@@ -341,4 +371,4 @@ for _,f in ipairs(a.frames) do
   assert(f.alpha~=.78,"no offline card dimming")
   assert(f.displayID==nil,"no untextured default display requests")
 end
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery.")
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover and fit/ticker controls.")
