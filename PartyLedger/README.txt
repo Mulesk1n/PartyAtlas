@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.6 — Ticker arrow icons
+PARTYATLAS 0.8.7 — Resizable dashboard
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,13 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.6
+NEW IN 0.8.7
+- Drag the bottom-right corner to resize proportionally. The size is saved
+  locally and bounded to the screen. Right-click the grip to reset.
+- Overview replaces the redundant Characters tab. Select an individual
+  party member or their Details button to access the character page.
+
+CHANGES INTRODUCED IN 0.8.6
 - Ticker changes show green/up and red/down texture arrows even when the
   client font does not contain triangle glyphs.
 

@@ -80,7 +80,9 @@ local function newClient(name,money,db)
   function methods:GetTextColor() return 1,1,1 end
   function methods:GetChildren() return end
   function methods:GetName() return self.objectName end
-  function methods:GetEffectiveScale() return 1 end
+  function methods:SetScale(v) self.scale=v end
+  function methods:GetScale() return self.scale or 1 end
+  function methods:GetEffectiveScale() return (self.scale or 1)*(self.parent and self.parent:GetEffectiveScale() or 1) end
   function methods:GetLeft() return 0 end
   function methods:GetTop() return self.h end
   function methods:ClearLines() self.lines=0 end
@@ -121,7 +123,7 @@ local function newClient(name,money,db)
   env.SlashCmdList={}; env.UISpecialFrames={}
   env.DEFAULT_CHAT_FRAME={AddMessage=function(_,m) env.chat[#env.chat+1]=m end}
   env.print=function(...) error("Unexpected chat print") end
-  env.GetCursorPosition=function() return 200,150 end
+  env.GetCursorPosition=function() return env.cursorX or 200,env.cursorY or 150 end
   env.GetTime=function() return clock end
   env.GetServerTime=function() return stamp+math.floor(clock) end
   env.time=env.GetServerTime; env.date=os.date
@@ -257,6 +259,35 @@ local function clickLabel(env,title)
   end
   return false
 end
+-- Overview remains the only roster page; individual character detail still
+-- opens directly. The window scales inside its host and persists locally.
+assert(not clickLabel(a,"Characters"),"redundant Characters navigation removed")
+assert(clickLabel(a,"Details"),"individual character details retained")
+assert(clickLabel(a,"Overview"),"back to overview")
+local grip=a.PartyAtlasResizeGrip
+local dashboard=a.PartyLedgerDashboard
+local windowHost=a.PartyAtlasWindowHost
+assert(grip and grip:IsVisible() and dashboard.parent==windowHost,"visible native resize grip with unscaled host")
+local originalScale=dashboard:GetScale()
+a.cursorX,a.cursorY=900,400
+grip.scripts.OnMouseDown(grip,"LeftButton")
+a.cursorX,a.cursorY=774,478
+grip.scripts.OnUpdate(grip,.1)
+assert(math.abs(dashboard:GetScale()-(originalScale-.1))<.0001,"drag decreases scale proportionally")
+assert(math.abs(windowHost.w-1260*dashboard:GetScale())<.001 and math.abs(windowHost.h-780*dashboard:GetScale())<.001,"host bounds track scaled window")
+grip.scripts.OnMouseUp(grip,"LeftButton")
+local saved=a.PartyLedgerDB.dashboardScale
+assert(saved==dashboard:GetScale(),"chosen size saved")
+a.SlashCmdList.PARTYLEDGERWINDOW(""); a.SlashCmdList.PARTYLEDGERWINDOW("")
+assert(dashboard:GetScale()==saved,"reopening restores the chosen size")
+a.cursorX,a.cursorY=900,400
+grip.scripts.OnMouseDown(grip,"LeftButton")
+a.cursorX,a.cursorY=9000,-4000
+grip.scripts.OnUpdate(grip,.1); grip.scripts.OnMouseUp(grip,"LeftButton")
+assert(windowHost.w<=a.UIParent.w-31.99 and windowHost.h<=a.UIParent.h-31.99,"maximum size fits screen")
+grip.scripts.OnMouseDown(grip,"RightButton")
+assert(a.PartyLedgerDB.dashboardScale==nil and dashboard:GetScale()==originalScale,"right click resets default size")
+a.cursorX,a.cursorY=nil,nil
 -- Mock Auctionator cache: unordered daily records, a negative mover,
 -- missing history, and a price with no cached quote. Never issue a scan.
 local priceById={[13463]=45000,[4306]=900,[12360]=250000}
@@ -454,4 +485,4 @@ assert(cf.seq>oldRecord.seq and b.PartyLedger.StoreFinance("Wallet Tester",cf),"
 assert(b.PartyLedgerDB.financeHistory["wallet tester"].points[#cf.points][4]==990,"peer correction cumulative totals")
 assert(not c.PartyLedger.FinanceRepairCandidate(),"no automatic or duplicate repair")
 clients["wallet tester"]=nil
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance.")
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance, sidebar consolidation and persistent bounded window resizing.")

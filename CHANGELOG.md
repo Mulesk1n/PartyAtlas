@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.7
+- Remove the redundant Characters sidebar tab. Overview and individual character details remain available.
+- Add a bottom-right drag grip for proportional dashboard resizing, screen bounds, a saved local size and right-click reset.
+
 ## v0.8.6
 - Replace missing ticker arrow font glyphs with packaged green/up and red/down textures.
 

@@ -60,12 +60,49 @@ end
 local function position(f,parent,x,y,w,h)
   f:ClearAllPoints(); f:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y); f:SetSize(w,h)
 end
-local root=CreateFrame("Frame","PartyLedgerDashboard",UIParent)
-root:SetSize(W,H); root:SetPoint("CENTER"); root:SetFrameStrata("DIALOG")
-root:SetClampedToScreen(true); root:SetMovable(true); root:EnableMouse(true)
+-- A movable, unscaled host owns the window's screen bounds. Scale the
+-- existing fixed-ratio UI inside it rather than resizing individual cards,
+-- text, charts, tooltips and models independently.
+local host=CreateFrame("Frame","PartyAtlasWindowHost",UIParent)
+host:SetSize(W,H); host:SetPoint("CENTER"); host:SetMovable(true)
+host:SetClampedToScreen(true)
+local root=CreateFrame("Frame","PartyLedgerDashboard",host)
+root:SetSize(W,H); root:SetPoint("TOPLEFT",host,"TOPLEFT"); root:SetFrameStrata("DIALOG")
+root:SetMovable(true); root:EnableMouse(true)
 root:RegisterForDrag("LeftButton")
-root:SetScript("OnDragStart",function(self) self:StartMoving() end)
-root:SetScript("OnDragStop",function(self) self:StopMovingOrSizing() end)
+root:SetScript("OnDragStart",function() host:StartMoving() end)
+root:SetScript("OnDragStop",function() host:StopMovingOrSizing() end)
+local dashboardScale=1
+local resizeDrag
+local function scaleLimit()
+  local sw,sh=UIParent:GetWidth(),UIParent:GetHeight()
+  if not sw or not sh or sw<=0 or sh<=0 then return 1 end
+  return math.max(.1,math.min(2,(sw-32)/W,(sh-32)/H))
+end
+local function setDashboardScale(want)
+  local limit=scaleLimit()
+  want=tonumber(want)
+  if not want or want~=want then want=math.min(1,limit) end
+  dashboardScale=math.max(math.min(.55,limit),math.min(limit,want))
+  root:SetScale(dashboardScale); host:SetSize(W*dashboardScale,H*dashboardScale)
+  return dashboardScale
+end
+local function defaultDashboardScale() return math.min(1,scaleLimit()) end
+-- Pin the physical upper-left corner before changing the host dimensions.
+-- The host and UIParent share a scale, so these offsets are in the same
+-- coordinate space even after the user moved the window.
+local function pinHostTopLeft()
+  local l,t=host:GetLeft(),host:GetTop()
+  local pl,pt=UIParent:GetLeft(),UIParent:GetTop()
+  if l and t and pl and pt then
+    host:ClearAllPoints(); host:SetPoint("TOPLEFT",UIParent,"TOPLEFT",l-pl,t-pt)
+  end
+end
+local function finishResize()
+  if not resizeDrag then return end
+  resizeDrag=nil
+  PL.Init().dashboardScale=dashboardScale
+end
 fill(root,colors.bg); root:Hide()
 texturePanel(root,"Interface\\DialogFrame\\UI-DialogBox-Background",.52,.43,.33,.8)
 nativeFrame(root,true)
@@ -102,9 +139,48 @@ scroll:SetScript("OnMouseWheel",function(self,delta)
   self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*65)))
 end)
 local slider=CreateFrame("Slider",nil,root,"UIPanelScrollBarTemplate")
-position(slider,root,W-18,76,14,H-93); slider:SetMinMaxValues(0,0); slider:SetValueStep(1); slider:SetValue(0)
+position(slider,root,W-18,76,14,H-102); slider:SetMinMaxValues(0,0); slider:SetValueStep(1); slider:SetValue(0)
 slider:SetScript("OnValueChanged",function(_,v) scroll:SetVerticalScroll(v) end)
 scroll:SetScript("OnVerticalScroll",function(_,v) if math.abs(slider:GetValue()-v)>1 then slider:SetValue(v) end end)
+-- Native WoW grip with anchored, aspect-ratio-preserving drag scaling.
+local resizeGrip=CreateFrame("Button","PartyAtlasResizeGrip",root)
+position(resizeGrip,root,W-26,H-26,23,23)
+resizeGrip:SetFrameLevel(root:GetFrameLevel()+16)
+resizeGrip:EnableMouse(true)
+resizeGrip:RegisterForClicks("LeftButtonUp","RightButtonUp")
+resizeGrip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+resizeGrip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+resizeGrip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+resizeGrip:SetScript("OnMouseDown",function(_,button)
+  if button=="RightButton" then
+    finishResize(); pinHostTopLeft(); PL.Init().dashboardScale=nil; setDashboardScale(defaultDashboardScale())
+    return
+  end
+  if button~="LeftButton" then return end
+  local x,y=GetCursorPosition()
+  local uiScale=UIParent:GetEffectiveScale() or 1
+  if not x or not y or uiScale<=0 then return end
+  pinHostTopLeft()
+  resizeDrag={x=x,y=y,scale=dashboardScale,uiScale=uiScale}
+  if GameTooltip then GameTooltip:Hide() end
+end)
+resizeGrip:SetScript("OnUpdate",function()
+  if not resizeDrag then return end
+  local x,y=GetCursorPosition()
+  if not x or not y then return end
+  local d=resizeDrag
+  local dx,dy=(x-d.x)/d.uiScale,(d.y-y)/d.uiScale
+  setDashboardScale(d.scale+(dx*W+dy*H)/(W*W+H*H))
+end)
+resizeGrip:SetScript("OnMouseUp",function(_,button) if button=="LeftButton" then finishResize() end end)
+resizeGrip:SetScript("OnEnter",function(self)
+  if not GameTooltip or resizeDrag then return end
+  GameTooltip:SetOwner(self,"ANCHOR_LEFT")
+  GameTooltip:ClearLines(); GameTooltip:AddLine("Resize PartyAtlas",.91,.74,.43)
+  GameTooltip:AddLine("Drag to resize • Right-click to restore default size",.76,.72,.62)
+  GameTooltip:Show()
+end)
+resizeGrip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
 local view="Overview"
 local selection=nil
 local dirty=true
@@ -136,17 +212,17 @@ local function switch(v,k)
   if v=="Feedback" and not same and feedbackEdit and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
 end
 local nav={}
-local navIcons={"INV_Misc_Map_01","INV_Misc_GroupLooking","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","INV_Misc_Gear_01"}
-for i,v in ipairs({"Overview","Characters","Professions","Quest log","Finances","Settings"}) do
+local navIcons={"INV_Misc_Map_01","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","INV_Misc_Gear_01"}
+for i,v in ipairs({"Overview","Professions","Quest log","Finances","Settings"}) do
   local name=v
   nav[v]=button(side,10,78+(i-1)*37,150,33,name,function() switch(name) end,colors.dark)
   local b=nav[v]; local ico=b:CreateTexture(nil,"OVERLAY"); ico:SetTexture("Interface\\Icons\\"..navIcons[i]); position(ico,b,9,7,19,19)
   b.pltext:ClearAllPoints(); position(b.pltext,b,34,0,110,33); b.pltext:SetJustifyH("LEFT")
 end
-local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,303,142,22); rosterTitle:SetText("PARTY MEMBERS")
+local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,266,142,22); rosterTitle:SetText("PARTY MEMBERS")
 local sidebarMembers={}
 for i=1,10 do
-  local b=button(side,10,328+(i-1)*34,150,30,"",function() end,colors.side); b:Hide()
+  local b=button(side,10,291+(i-1)*34,150,30,"",function() end,colors.side); b:Hide()
   sidebarMembers[i]=b
 end
 local modal
@@ -224,7 +300,7 @@ feedbackEdit:SetScript("OnEditFocusGained",function() edge(feedbackInput,colors.
 feedbackEdit:SetScript("OnEditFocusLost",function() edge(feedbackInput,colors.border) end)
 feedbackEdit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 feedbackInput:SetScript("OnHide",function() if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
-root:SetScript("OnHide",function() if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
+root:SetScript("OnHide",function() finishResize(); if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
 feedbackInput:Hide()
 local feedbackCopy
 local used={}
@@ -1689,9 +1765,12 @@ end
 function PL.OnInvite(id) if not invitePopup or not invitePopup:IsShown() then PL.ShowInvitation(id) end end
 function PL.OnData() dirty=true end
 local timer=CreateFrame("Frame")
-for _,event in ipairs({"GROUP_ROSTER_UPDATE","PARTY_MEMBERS_CHANGED","RAID_ROSTER_UPDATE","PLAYER_TARGET_CHANGED","PLAYER_FOCUS_CHANGED","UNIT_MODEL_CHANGED","UNIT_PORTRAIT_UPDATE","UNIT_CONNECTION","UNIT_NAME_UPDATE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD"}) do pcall(timer.RegisterEvent,timer,event) end
-timer:SetScript("OnEvent",function()
-  if root:IsShown() and (view=="Overview" or view=="Character" or view=="Characters" or view=="Alts") then dirty=true end
+for _,event in ipairs({"GROUP_ROSTER_UPDATE","PARTY_MEMBERS_CHANGED","RAID_ROSTER_UPDATE","PLAYER_TARGET_CHANGED","PLAYER_FOCUS_CHANGED","UNIT_MODEL_CHANGED","UNIT_PORTRAIT_UPDATE","UNIT_CONNECTION","UNIT_NAME_UPDATE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(timer.RegisterEvent,timer,event) end
+timer:SetScript("OnEvent",function(_,event)
+  if (event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED") and root:IsShown() then
+    finishResize(); setDashboardScale(PL.Init().dashboardScale or defaultDashboardScale())
+  end
+  if root:IsShown() and (view=="Overview" or view=="Character" or view=="Alts") then dirty=true end
 end)
 local t=0
 local modelPoll=0
@@ -1707,7 +1786,7 @@ timer:SetScript("OnUpdate",function(_,dt)
   end
   if modelPoll>=5 then
     modelPoll=0
-    if root:IsShown() and (view=="Overview" or view=="Character" or view=="Characters" or view=="Alts") then
+    if root:IsShown() and (view=="Overview" or view=="Character" or view=="Alts") then
       for _,m in pairs(modelCards) do
         if m.host:IsShown() and m.data then
           local candidate=PL.UnitFor(m.data)
@@ -1729,8 +1808,7 @@ end)
 local function open()
   if root:IsShown() then root:Hide(); return end
   PL.Init()
-  local sw,sh=UIParent:GetWidth(),UIParent:GetHeight()
-  if sw and sh and sw>0 and sh>0 then root:SetScale(math.min(1,(sw-32)/W,(sh-32)/H)) end
+  setDashboardScale(PL.Init().dashboardScale or defaultDashboardScale())
   PL.RefreshSelf(); root:Show(); render()
   if view=="Feedback" and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
   PL.Request()
