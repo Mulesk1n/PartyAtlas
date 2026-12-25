@@ -59,6 +59,15 @@ local function newClient(name,money,db)
   function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
   function methods:IsMouseOver() return self.mouseOver==true end
   function methods:GetVerticalScroll() return self.scroll or 0 end
+  function methods:SetScrollChild(child) self.scrollChild=child end
+  function methods:GetHorizontalScroll() return self.hScroll or 0 end
+  function methods:SetHorizontalScroll(v)
+    assert(v>=0 and (not self.scrollChild or v<=math.max(0,self.scrollChild.w-self.w)+.01),"horizontal scroll within native child bounds")
+    self.hScroll=v
+  end
+  function methods:GetStringWidth()
+    return #tostring(self.txt):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|T.-|t","o")*6
+  end
   function methods:SetVerticalScroll(v) self.scroll=v end
   function methods:GetVerticalScrollRange() return 2000 end
   function methods:GetValue() return self.value or 0 end
@@ -269,8 +278,26 @@ assert(a.PartyAtlasMarketTicker:IsVisible(),"ticker visible on the exchange")
 assert(clickLabel(a,"14 days"),"range button")
 assert(clickLabel(a,"24 hours"),"intraday range button")
 assert(clickLabel(a,"Fit data: ON") and clickLabel(a,"Fit data: OFF"),"fit/full time range toggle")
-assert(clickLabel(a,">"),"ticker advance")
-assert(clickLabel(a,"<"),"ticker reverse")
+local tape=a.PartyAtlasQuoteTape
+local ticker=a.PartyAtlasMarketTicker
+assert(tape and tape:IsVisible(),"native clipped ticker viewport")
+local offset=tape:GetHorizontalScroll()
+ticker.scripts.OnUpdate(ticker,.1)
+assert(tape:GetHorizontalScroll()>offset,"ticker moves continuously without a click")
+ticker.mouseOver=true; offset=tape:GetHorizontalScroll()
+ticker.scripts.OnUpdate(ticker,.1)
+assert(tape:GetHorizontalScroll()==offset,"ticker pauses on hover")
+ticker.mouseOver=false
+local wrappedTape=false
+for i=1,300 do
+  local prev=tape:GetHorizontalScroll()
+  ticker.scripts.OnUpdate(ticker,.15)
+  if tape:GetHorizontalScroll()<prev then wrappedTape=true end
+end
+assert(wrappedTape,"ticker loops seamlessly through its duplicated head")
+offset=tape:GetHorizontalScroll()
+assert(clickLabel(a,"7 days"),"range change while ticker moving")
+assert(tape:GetHorizontalScroll()==offset,"chart repaint does not restart ticker")
 local chart=a.PartyAtlasGoldChart
 assert(chart:IsVisible(),"exchange chart visible")
 chart.mouseOver=true; chart.scripts.OnUpdate(chart,1)
@@ -371,4 +398,43 @@ for _,f in ipairs(a.frames) do
   assert(f.alpha~=.78,"no offline card dimming")
   assert(f.displayID==nil,"no untextured default display requests")
 end
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover and fit/ticker controls.")
+-- Simulate a client that reports zero at logout/loading, then a genuine
+-- sustained zero. Only the latter is recorded until the user confirms a repair.
+local c=newClient("Wallet Tester",777990,{})
+c.fire("PLAYER_LOGIN"); c.fire("PLAYER_ENTERING_WORLD",true,false); pump(2)
+local cf=c.PartyLedgerFinance
+assert(cf and cf.points[#cf.points][2]==777990,"initial authentic wallet")
+local count=#cf.points
+c.money=0; c.fire("PLAYER_MONEY"); pump(1)
+assert(#cf.points==count and not c.PartyLedger.WalletReady(),"transient zero held")
+c.fire("PLAYER_LEAVING_WORLD"); c.fire("PLAYER_LOGOUT")
+assert(cf.points[#cf.points][2]==777990 and c.PartyLedger.WalletBalance()==777990,"logout zero ignored and snapshot retains last known balance")
+assert(c.PartyLedgerSessionStats.spent==0,"logout does not inflate session outflow")
+c.fire("PLAYER_ENTERING_WORLD",true,false); pump(2)
+assert(cf.points[#cf.points][2]==777990,"startup zero ignored")
+c.money=777990; c.fire("PLAYER_MONEY"); pump(1.2)
+assert(cf.points[#cf.points][3]==0 and cf.points[#cf.points][4]==0,"startup recovery does not inflate movement")
+c.money=0; c.fire("PLAYER_MONEY"); pump(6)
+assert(cf.points[#cf.points][2]==0 and cf.points[#cf.points][4]==777990,"a sustained real zero still recorded")
+c.money=777990; c.fire("PLAYER_MONEY"); pump(1.2)
+assert(cf.points[#cf.points][3]==777990,"real recovery recorded before confirmation")
+c.money=777000; c.fire("PLAYER_MONEY"); pump(1.2)
+assert(cf.points[#cf.points][4]==778980,"later legitimate spend retained")
+local candidate=c.PartyLedger.FinanceRepairCandidate()
+assert(candidate and candidate.amount==777990 and candidate.kind=="excursion","exact zero recovery found")
+local oldRecord=clone(cf)
+assert(b.PartyLedger.StoreFinance("Wallet Tester",oldRecord),"peer receives previous record")
+assert(not c.PartyLedger.RepairFinance({kind="excursion",amount=1,from=candidate.from,to=candidate.to}),"mismatched confirmation rejected")
+assert(cf.points[#cf.points][3]==777990,"nothing repaired prematurely")
+c.SlashCmdList.PARTYLEDGERWINDOW("")
+assert(clickLabel(c,"Finances") and clickLabel(c,"Correct false zero"),"correction confirmation visible")
+assert(c.PartyLedgerInput:IsVisible(),"correction dialog")
+c.PartyLedgerInput.edit:SetText("FIX")
+assert(clickLabel(c,"Apply"),"confirmed correction")
+assert(cf.points[#cf.points][2]==777000 and cf.points[#cf.points][3]==0 and cf.points[#cf.points][4]==990,"false drop/recovery corrected; real spend retained")
+assert(c.PartyLedgerDB.financeRepairBackup["wallet tester"].points[#oldRecord.points][4]==778980,"original preserved")
+assert(cf.seq>oldRecord.seq and b.PartyLedger.StoreFinance("Wallet Tester",cf),"corrected history accepted by peer")
+assert(b.PartyLedgerDB.financeHistory["wallet tester"].points[#cf.points][4]==990,"peer correction cumulative totals")
+assert(not c.PartyLedger.FinanceRepairCandidate(),"no automatic or duplicate repair")
+clients["wallet tester"]=nil
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker and pause/wrap, transient zero protection, confirmed history repair and peer acceptance.")

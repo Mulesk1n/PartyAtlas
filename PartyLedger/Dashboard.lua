@@ -1174,52 +1174,29 @@ local function pctText(n)
   if n==nil then return "—" end
   return string.format("%+.2f%%",n)
 end
--- Rotating read-only ticker. All slots are persistent; advancing the
--- quotes does not repaint the chart or alter the selected player lines.
+-- A continuous, clipped TV-style tape. Reuse the same quote frames and
+-- advance a horizontal scroll offset, rather than repainting the graph.
 local tickerRows,tickerState,tickerAt={},nil,nil
-local tickerOffset,tickerElapsed=1,0
+local tickerOffset,tickerCycle=0,0
 local tickerCards={}
-position(financeTicker,canvas,0,0,CW,65)
+position(financeTicker,canvas,0,0,CW,43)
 fill(financeTicker,market.bg); edge(financeTicker,market.border)
-local tickerTitle=font(financeTicker,10,colors.gold); position(tickerTitle,financeTicker,10,3,450,17)
+local tickerTitle=font(financeTicker,9,colors.gold); position(tickerTitle,financeTicker,10,2,420,14)
 tickerTitle:SetText("AUCTION HOUSE   /   LAST SCANNED UNIT PRICES")
-local tickerStatus=font(financeTicker,10,colors.dim,"RIGHT"); position(tickerStatus,financeTicker,455,3,CW-530,17)
-local function tickerRead(force)
-  local t=PL.Clock()
-  if not tickerAt or force or t-tickerAt>=12 then
-    tickerRows,tickerState=PL.MarketQuotes(); tickerAt=t
-    if tickerOffset>#tickerRows then tickerOffset=1 end
-  end
+local tickerStatus=font(financeTicker,9,colors.dim,"RIGHT"); position(tickerStatus,financeTicker,420,2,CW-430,14)
+local tapeW=CW-20
+local tape=CreateFrame("ScrollFrame","PartyAtlasQuoteTape",financeTicker)
+position(tape,financeTicker,10,17,tapeW,23)
+local tapeChild=CreateFrame("Frame",nil,tape)
+tapeChild:SetSize(tapeW,23); tape:SetScrollChild(tapeChild)
+local function tickerText(r)
+  local tint=r.pct and (r.pct>0 and "|cff61e69b" or r.pct<0 and "|cffff6d63" or "|cffbcb7a4") or "|cff918a78"
+  local arrow=r.pct and (r.pct>0 and "▲ " or r.pct<0 and "▼ " or "") or ""
+  return "|cffe8c47a"..r.name:upper()..(r.age and r.age>1 and "*" or "").."|r  "..coins(r.price,10).."  "..tint..arrow..pctText(r.pct).."|r"
 end
-local function tickerPaint()
-  local n=#tickerRows
-  if n==0 then
-    tickerStatus:SetText(tickerState=="unavailable" and "Auctionator unavailable" or "Run an Auctionator scan to populate prices")
-  else tickerStatus:SetText("vs prior recorded day low  •  "..n.." watched quotes") end
-  for i,c in ipairs(tickerCards) do
-    local r=n>=i and tickerRows[(tickerOffset+i-2)%n+1] or nil
-    c.row=r
-    if r then
-      c:Show()
-      c.name:SetText(r.name..(r.age and r.age>1 and " *" or ""))
-      c.value:SetText(coins(r.price,9))
-      c.delta:SetText(r.pct~=nil and pctText(r.pct) or "—")
-      c.delta:SetTextColor(rgba(changeColor(r.pct)))
-    else c:Hide() end
-  end
-end
-local function advanceTicker(delta)
-  if #tickerRows>0 then tickerOffset=(tickerOffset-1+delta)%#tickerRows+1 end
-  tickerElapsed=0; tickerPaint()
-end
-local prevQuote=button(financeTicker,CW-62,3,24,17,"<",function() tickerRead(false); advanceTicker(-5) end,market.row)
-local nextQuote=button(financeTicker,CW-34,3,24,17,">",function() tickerRead(false); advanceTicker(5) end,market.row)
-local tw=(CW-20-4*5)/5
-for i=1,5 do
-  local c=staticBox(financeTicker,10+(i-1)*(tw+5),23,tw,36,market.card); edge(c,market.border)
-  c.name=font(c,10,colors.muted); position(c.name,c,7,1,tw-14,14)
-  c.value=font(c,12,colors.gold); position(c.value,c,7,16,tw-72,18)
-  c.delta=font(c,11,colors.dim,"RIGHT"); position(c.delta,c,tw-68,16,61,18)
+local function newTickerCard(i)
+  local c=CreateFrame("Frame",nil,tapeChild)
+  c.label=font(c,12,colors.white); c.label:SetAllPoints()
   c:EnableMouse(true)
   c:SetScript("OnEnter",function(self)
     local r=self.row
@@ -1237,18 +1214,75 @@ for i=1,5 do
     GameTooltip:Show()
   end)
   c:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-  c:Hide(); tickerCards[i]=c
+  tickerCards[i]=c; return c
+end
+local function paintQuote(i,r,x,w)
+  local c=tickerCards[i] or newTickerCard(i)
+  c.row=r; c.label:SetText(tickerText(r))
+  position(c,tapeChild,x,0,w or 400,23)
+  if not w then
+    local measured=try(c.label.GetStringWidth,c.label)
+    w=type(measured)=="number" and measured>0 and measured+28 or (#r.name+24)*7+24
+    w=math.max(120,math.min(440,w))
+    c:SetWidth(w)
+  end
+  c:Show(); return w
+end
+local function tickerPaint()
+  local n=#tickerRows
+  if n==0 then
+    tickerStatus:SetText(tickerState=="unavailable" and "Auctionator unavailable" or "Run an Auctionator scan to populate prices")
+    for _,c in ipairs(tickerCards) do c:Hide() end
+    tickerOffset=0; tickerCycle=0
+    tapeChild:SetWidth(tapeW); tape:SetHorizontalScroll(0)
+    return
+  end
+  tickerStatus:SetText("vs prior recorded day low  •  "..n.." quotes  •  Hover to pause")
+  local widths,x={},0
+  for i,r in ipairs(tickerRows) do
+    widths[i]=paintQuote(i,r,x)
+    x=x+widths[i]
+  end
+  tickerCycle=n>1 and x or 0
+  -- Duplicate only enough of the head to fill a viewport after the tail,
+  -- so wrapping at exactly one cycle is seamless even for short lists.
+  local used=n
+  if tickerCycle>0 then
+    while x<tickerCycle+tapeW+1 do
+      used=used+1; local j=(used-1)%n+1
+      paintQuote(used,tickerRows[j],x,widths[j]); x=x+widths[j]
+    end
+  end
+  for i=used+1,#tickerCards do tickerCards[i]:Hide() end
+  tapeChild:SetWidth(math.max(x,tapeW))
+  if tape.UpdateScrollChildRect then try(tape.UpdateScrollChildRect,tape) end
+  tickerOffset=tickerCycle>0 and tickerOffset%tickerCycle or 0
+  tape:SetHorizontalScroll(tickerOffset)
+end
+local function tickerRead()
+  local t=PL.Clock()
+  if tickerAt and t-tickerAt<12 then return end
+  tickerAt=t
+  local rows,state=PL.MarketQuotes()
+  local changed=state~=tickerState or #rows~=#tickerRows
+  if not changed then
+    for i,r in ipairs(rows) do
+      local old=tickerRows[i]
+      if r.id~=old.id or r.price~=old.price or r.age~=old.age or r.prior~=old.prior or r.gap~=old.gap then changed=true; break end
+    end
+  end
+  if changed then tickerRows,tickerState=rows,state; tickerPaint() end
 end
 financeTicker:SetScript("OnUpdate",function(self,dt)
-  if not self:IsVisible() then return end
-  tickerElapsed=tickerElapsed+dt
-  if tickerElapsed>=8 then
-    if try(self.IsMouseOver,self) then tickerElapsed=8; return end
-    tickerRead(false); advanceTicker(#tickerRows>5 and 5 or 0)
+  if not self:IsVisible() or try(self.IsMouseOver,self) then return end
+  tickerRead()
+  if tickerCycle>0 then
+    tickerOffset=(tickerOffset+math.min(dt,.15)*60)%tickerCycle
+    tape:SetHorizontalScroll(tickerOffset)
   end
 end)
 local function financePage(entries)
-  tickerRead(false); tickerPaint(); financeTicker:Show()
+  tickerRead(); financeTicker:Show()
   local now=math.floor(PL.Now())
   local from=now-financeDays*86400
   if financeDays==0 then
@@ -1279,7 +1313,7 @@ local function financePage(entries)
   end
   local mw=(CW-30)/4
   local function metric(i,k,v,sub,tint,accent)
-    local p=rect(canvas,(i-1)*(mw+10),75,mw,82,market.card); edge(p,market.border)
+    local p=rect(canvas,(i-1)*(mw+10),53,mw,82,market.card); edge(p,market.border)
     rect(p,0,0,mw,2,accent or colors.gold)
     label(p,12,9,mw-24,17,k,10,colors.muted)
     label(p,12,28,mw-24,28,v,20,tint or colors.gold)
@@ -1293,7 +1327,7 @@ local function financePage(entries)
   local plotW=CW-railW-30
   local plotH=294
   local panelH=math.max(388,110+math.max(1,#rows)*47)
-  local panel=rect(canvas,0,169,CW,panelH,market.bg); edge(panel,market.border)
+  local panel=rect(canvas,0,147,CW,panelH,market.bg); edge(panel,market.border)
   label(panel,13,8,320,31,"Gold Exchange",20,colors.gold)
   label(panel,14,37,315,16,"WALLET BALANCES  /  GOLD",10,colors.dim)
   local rangeX=CW-486
@@ -1374,9 +1408,20 @@ local function financePage(entries)
   end
   if #rows==0 then label(rail,10,47,railW-20,27,"No wallets yet",11,colors.dim) end
   label(panel,14,354,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
-  local y=169+panelH+12
+  local y=147+panelH+12
   label(canvas,0,y,340,27,"Market ledger",18,colors.gold)
-  label(canvas,340,y,CW-340,27,partial and "* Partial history • tracked period" or "Selected period",11,colors.dim,"RIGHT")
+  local repair=PL.FinanceRepairCandidate()
+  if repair then
+    label(canvas,340,y,CW-535,27,partial and "* Partial history" or "Selected period",11,colors.dim,"RIGHT")
+    action(canvas,CW-187,y,187,25,repair.kind=="legacy" and "Review cached zero" or "Correct false zero",function()
+      local detail=repair.kind=="legacy" and ("Discard cached zero at "..graphStamp(repair.from).."? Only if it was incorrect.")
+        or ("Remove the zero at "..graphStamp(repair.from).." and its matching "..quote(repair.amount).."g false drop/recovery?")
+      prompt("Correct wallet history",detail.." Type FIX to confirm; original kept locally.","",function(v)
+        if v~="FIX" then return false,"Type FIX to confirm only if this entry is wrong." end
+        return PL.RepairFinance(repair)
+      end)
+    end)
+  else label(canvas,340,y,CW-340,27,partial and "* Partial history • tracked period" or "Selected period",11,colors.dim,"RIGHT") end
   y=y+31
   -- Rank by the most recently observed balance, without disturbing chart
   -- colors or visibility. Percentages describe reconciled tracked change.

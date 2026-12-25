@@ -770,7 +770,7 @@ frame:SetScript("OnEvent",function(_,e,...)
   elseif e=="PLAYER_LOGOUT" then
     local g=own()
     local ss=PL.SessionStats and PL.SessionStats()
-    local money=try(GetMoney)
+    local money=PL.WalletBalance()
     local seen=PL.Init().members[PL.MemberKey(selfName())]
     if seen then
       if ss then seen.session=ss end

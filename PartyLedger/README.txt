@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.4 — Gold Exchange
+PARTYATLAS 0.8.5 — Continuous market ticker
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,17 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.4
+NEW IN 0.8.5
+- The auction price tape scrolls continuously and loops; hover to pause.
+- Wallet reads during logout/loading are ignored; a zero must persist for
+  five seconds before recording. Character and session data use guarded reads.
+- If your recorded local wallet had an exact false drop to zero and recovery,
+  Finances > Market ledger > Correct false zero allows you to review and
+  type FIX. An isolated older cached zero can be reviewed separately.
+  Only confirm known errors: the original remains saved locally.
+  Subsequent normal peer sync shares the corrected history.
+
+CHANGES INTRODUCED IN 0.8.4
 - Finances has a market-style dashboard, a crosshair chart, fit-to-data
   view, 24-hour range, watch panel, and ranked wallet ledger.
 - A rotating local Auctionator material ticker shows cached per-item prices

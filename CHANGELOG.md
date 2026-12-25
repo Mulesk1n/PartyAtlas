@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.5
+- Replace paged Auctionator quotes with a continuous right-to-left ticker tape, auto-looping and pausing on hover.
+- Guard wallet sampling, snapshots and session deltas against transient zero values at login, loading and logout. A genuine zero is recorded after five seconds of stable observation.
+- Add a user-confirmed correction for exact drop-to-zero-and-recovery or old cached zero entries in the local character history. Back up the original locally, preserve unrelated transactions and sync the corrected totals.
+
 ## v0.8.4
 - Redesign Finances as a gold exchange with a rotating Auctionator price ticker, market watch, crosshair chart, fit-to-data zoom, 24-hour range, and ranked wallet ledger.
 - Read local Auctionator unit prices and, when compatible history is available, compare with the previous recorded day low; missing prices or comparisons stay blank. No additional scans, sharing or chat output.

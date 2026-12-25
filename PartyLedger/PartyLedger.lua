@@ -137,8 +137,8 @@ local function nowEpoch() return try(GetServerTime) or try(time) or 0 end
 -- Copper deltas, not bag-value estimates. XP is accumulated across level boundaries.
 local sessionReady=false
 local function beginSession(reset)
-  local m,x,l,cap=try(GetMoney),try(UnitXP,"player"),try(UnitLevel,"player"),try(UnitXPMax,"player")
-  if not (tonumber(m) and tonumber(x) and tonumber(l)) then return end
+  local m,x,l,cap=PL.WalletBalance(),try(UnitXP,"player"),try(UnitLevel,"player"),try(UnitXPMax,"player")
+  if not (tonumber(x) and tonumber(l)) then return end
   if reset or type(PartyLedgerSessionStats)~="table" or PartyLedgerSessionStats.start~=PartyLedgerSessionStart then
     PartyLedgerSessionStats={start=PartyLedgerSessionStart or nowEpoch(),earned=0,spent=0,xp=0,baseMoney=m,baseXP=x,baseLevel=l,baseCap=cap or 0}
   end
@@ -147,7 +147,7 @@ end
 local function sampleSession()
   if not sessionReady or type(PartyLedgerSessionStats)~="table" then return end
   local s=PartyLedgerSessionStats
-  local m,x,l,cap=try(GetMoney),try(UnitXP,"player"),try(UnitLevel,"player"),try(UnitXPMax,"player")
+  local m,x,l,cap=PL.LiveWallet(),try(UnitXP,"player"),try(UnitLevel,"player"),try(UnitXPMax,"player")
   if tonumber(m) then
     local d=m-(s.baseMoney or m)
     if d>0 then s.earned=(s.earned or 0)+d elseif d<0 then s.spent=(s.spent or 0)-d end
@@ -585,13 +585,14 @@ local function snapshot()
   if type(full)=="string" and full~="" and not full:find("-") then name=full end
   local race,raceFile,raceID=try(UnitRace,"player"); race=race or ""
   local class=try(UnitClass,"player") or ""
-  local money=try(GetMoney) or 0
+  local money=PL.WalletBalance()
+  if money==nil then return nil end
   return '{"version":1,"guid":'..quote(try(UnitGUID,"player"))..',"capturedAt":'..num(try(GetServerTime) or try(time))..',"name":'..quote(name)..',"race":'..quote(race)..',"raceFile":'..quote(raceFile)..',"raceID":'..num(raceID)..',"role":'..quote(class)..',"level":'..quote(try(UnitLevel,"player"))..',"gold":'..quote(string.format("%.4f",money/10000))..',"zone":'..quote(try(GetRealZoneText) or try(GetZoneText) or "")..',"xp":'..num(try(UnitXP,"player"))..',"xpMax":'..num(try(UnitXPMax,"player"))..',"prof":'..professions()..',"gameQuests":'..quests()..',"stats":'..PL.Encode(PL.CollectStats())..playedFields()..equipmentFields()..lootFields()..recipeFields()..completedFields()..(PL.SessionStats() and ',"session":'..PL.Encode(PL.SessionStats()) or "")..',"sex":'..num(try(UnitSex,"player"))..'}'
 end
 PL.Snapshot=snapshot
 local function capture()
   local ok, data = pcall(snapshot)
-  if ok and (try(UnitLevel,"player") or 0) > 0 then
+  if ok and type(data)=="string" and (try(UnitLevel,"player") or 0) > 0 then
     PartyLedgerSnapshot = data:gsub(".", function(c) return string.format("%02x", string.byte(c)) end)
   end
 end
