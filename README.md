@@ -24,16 +24,18 @@ Actual appearance and some client-specific behavior require in-game testing.
 ## Maintainer: publish a version
 1. Commit the updated source under `PartyLedger/`, increasing the version
    in both `PartyLedger/PartyLedger.toc` and `PartyLedger/Codec.lua`.
-2. Test the game build first. Add an entry to CHANGELOG.md.
-3. On GitHub select Actions → Publish PartyAtlas → Run workflow → main.
-4. The workflow checks Lua syntax, runs the simulated multiplayer tests,
-   creates a correctly structured `PartyAtlas-vX.Y.Z-forever.zip`, and
-   publishes the version as a GitHub release. It refuses duplicate tags.
-5. WowUp checks the same repository for releases and installs updates for
+2. Run the local tests and add an entry to CHANGELOG.md. Push the versioned
+   change to the main branch only when it is intended for distribution.
+3. GitHub Actions starts automatically when the addon TOC or the release
+   workflow changes on main. It checks Lua syntax, runs the simulated
+   multiplayer tests, packages `PartyAtlas-vX.Y.Z-forever.zip`, and publishes
+   the new version as a release if all checks pass. An existing published
+   version is never overwritten. A new version requires a new version number.
+4. WowUp checks the same repository for releases and installs updates for
    players who enabled Auto Update. Restart WoW to load the new addon.
 
-The workflow does not run automatically when source code is committed:
-the maintainer decides when the tested build is ready for the group.
+Manual Run workflow remains available as a fallback. A successful test run
+for an already published version does not create another release.
 The repository contains code and synthetic test fixtures only; never
 add your game's WTF, SavedVariables, or other private character data.
 

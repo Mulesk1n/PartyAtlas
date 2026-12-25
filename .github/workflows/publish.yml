@@ -1,5 +1,10 @@
 name: Publish PartyAtlas
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'PartyLedger/PartyLedger.toc'
+      - '.github/workflows/publish.yml'
   workflow_dispatch:
 
 permissions:
@@ -54,8 +59,13 @@ jobs:
           # version is already published, increment the addon version.
           existing="$(git ls-remote --tags origin "refs/tags/$tag")"
           if [[ -n "$existing" ]]; then
-            echo "::error::Tag $tag already exists. Use a new version."
-            exit 1
+            # A workflow-only change can validate the already released version.
+            # Do not overwrite an existing release; require a published ZIP.
+            draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            [[ "$draft" == 'false' ]]
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fx "$(basename "$ASSET")" >/dev/null
+            echo "::notice::$tag is already published; no new release was made. Increment the version for the next update."
+            exit 0
           fi
           gh release create "$tag" "$ASSET" \
             --repo "$GITHUB_REPOSITORY" \
