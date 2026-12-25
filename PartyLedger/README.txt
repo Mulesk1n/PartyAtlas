@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.7 — Resizable dashboard
+PARTYATLAS 0.8.8 — Native window resizing
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,16 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.7
+NEW IN 0.8.8
+- Resize from any of the four edges or four corners. Width and height
+  change independently without scaling the game fonts and icons.
+- Content reflows at narrow and wide sizes, including the roster, character
+  details, professions, settings, market chart and ticker. Scroll to see
+  content beyond the viewport; the sidebar roster scrolls independently.
+- Dimensions are saved locally. Right-click any edge/corner to reset.
+  Legacy scale preferences automatically convert to native dimensions.
+
+CHANGES INTRODUCED IN 0.8.7
 - Drag the bottom-right corner to resize proportionally. The size is saved
   locally and bounded to the screen. Right-click the grip to reset.
 - Overview replaces the redundant Characters tab. Select an individual

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.8
+- Replace proportional scaling with real, native-sized window resizing: fixed font/icon scale, independently adjustable width and height, all eight edges/corners, screen bounds and minimum readable dimensions.
+- Make roster columns, character details, professions, quest panels, finance chart/market watch/ledger and ticker adapt to window width; keep sidebar members accessible by scrolling.
+- Save and migrate dimensions locally; right-click any resize handle to reset. Test geometry, persistence, edge anchoring and compact pages.
+
 ## v0.8.7
 - Remove the redundant Characters sidebar tab. Overview and individual character details remain available.
 - Add a bottom-right drag grip for proportional dashboard resizing, screen bounds, a saved local size and right-click reset.

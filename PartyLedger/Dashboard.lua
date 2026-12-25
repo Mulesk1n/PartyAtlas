@@ -60,48 +60,70 @@ end
 local function position(f,parent,x,y,w,h)
   f:ClearAllPoints(); f:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y); f:SetSize(w,h)
 end
--- A movable, unscaled host owns the window's screen bounds. Scale the
--- existing fixed-ratio UI inside it rather than resizing individual cards,
--- text, charts, tooltips and models independently.
+-- A movable, unscaled host owns the dashboard. Width and height are real
+-- layout dimensions; the fonts, icons, models and UI scale never change.
 local host=CreateFrame("Frame","PartyAtlasWindowHost",UIParent)
 host:SetSize(W,H); host:SetPoint("CENTER"); host:SetMovable(true)
 host:SetClampedToScreen(true)
 local root=CreateFrame("Frame","PartyLedgerDashboard",host)
 root:SetSize(W,H); root:SetPoint("TOPLEFT",host,"TOPLEFT"); root:SetFrameStrata("DIALOG")
-root:SetMovable(true); root:EnableMouse(true)
+root:SetScale(1); root:SetMovable(true); root:EnableMouse(true)
 root:RegisterForDrag("LeftButton")
 root:SetScript("OnDragStart",function() host:StartMoving() end)
 root:SetScript("OnDragStop",function() host:StopMovingOrSizing() end)
-local dashboardScale=1
-local resizeDrag
-local function scaleLimit()
+local resizeDrag,layoutChrome,render
+local CW=W-202
+local dirty=true
+local function sizeBounds()
   local sw,sh=UIParent:GetWidth(),UIParent:GetHeight()
-  if not sw or not sh or sw<=0 or sh<=0 then return 1 end
-  return math.max(.1,math.min(2,(sw-32)/W,(sh-32)/H))
+  if not sw or not sh or sw<=0 or sh<=0 then sw,sh=1292,812 end
+  local maxW,maxH=math.max(320,sw-24),math.max(280,sh-24)
+  return math.min(850,maxW),math.min(440,maxH),maxW,maxH,sw,sh
 end
-local function setDashboardScale(want)
-  local limit=scaleLimit()
-  want=tonumber(want)
-  if not want or want~=want then want=math.min(1,limit) end
-  dashboardScale=math.max(math.min(.55,limit),math.min(limit,want))
-  root:SetScale(dashboardScale); host:SetSize(W*dashboardScale,H*dashboardScale)
-  return dashboardScale
+local function defaultWindowSize()
+  local minW,minH,maxW,maxH=sizeBounds()
+  return math.max(minW,math.min(maxW,1260)),math.max(minH,math.min(maxH,780))
 end
-local function defaultDashboardScale() return math.min(1,scaleLimit()) end
--- Pin the physical upper-left corner before changing the host dimensions.
--- The host and UIParent share a scale, so these offsets are in the same
--- coordinate space even after the user moved the window.
-local function pinHostTopLeft()
+local function currentWindowOrigin()
   local l,t=host:GetLeft(),host:GetTop()
   local pl,pt=UIParent:GetLeft(),UIParent:GetTop()
-  if l and t and pl and pt then
-    host:ClearAllPoints(); host:SetPoint("TOPLEFT",UIParent,"TOPLEFT",l-pl,t-pt)
+  if l and t and pl and pt then return l-pl,t-pt end
+end
+local function setWindowSize(w,h,left,top)
+  local minW,minH,maxW,maxH,sw,sh=sizeBounds()
+  w,h=tonumber(w),tonumber(h)
+  local dw,dh=defaultWindowSize()
+  if not w or w~=w then w=dw end
+  if not h or h~=h then h=dh end
+  w=math.floor(math.max(minW,math.min(maxW,w))+.5)
+  h=math.floor(math.max(minH,math.min(maxH,h))+.5)
+  local changed=w~=W or h~=H
+  W,H=w,h
+  -- Keep the opposite side of the window fixed when dragging an edge.
+  if left and top then
+    host:ClearAllPoints()
+    host:SetPoint("TOPLEFT",UIParent,"TOPLEFT",math.max(0,math.min(sw-W,left)),math.min(0,math.max(H-sh,top)))
   end
+  if changed or root:GetWidth()~=W or root:GetHeight()~=H then
+    host:SetSize(W,H); root:SetSize(W,H)
+  end
+  if layoutChrome and changed then layoutChrome(); dirty=true end
+  return changed
+end
+local function setSavedWindowSize()
+  local db=PL.Init()
+  local w,h=db.dashboardWidth,db.dashboardHeight
+  -- Convert the old scale preference to a real viewport size once.
+  local oldScale=tonumber(db.dashboardScale)
+  if not w and oldScale then w=1260*oldScale; h=780*oldScale end
+  setWindowSize(w,h)
+  if oldScale then db.dashboardWidth=W; db.dashboardHeight=H; db.dashboardScale=nil end
 end
 local function finishResize()
   if not resizeDrag then return end
   resizeDrag=nil
-  PL.Init().dashboardScale=dashboardScale
+  local db=PL.Init(); db.dashboardWidth=W; db.dashboardHeight=H; db.dashboardScale=nil
+  if render and root:IsShown() and dirty then render() end
 end
 fill(root,colors.bg); root:Hide()
 texturePanel(root,"Interface\\DialogFrame\\UI-DialogBox-Background",.52,.43,.33,.8)
@@ -132,7 +154,6 @@ local close=CreateFrame("Button",nil,header,"UIPanelCloseButton"); position(clos
 local scroll=CreateFrame("ScrollFrame",nil,root)
 position(scroll,root,184,76,W-202,H-93)
 local canvas=CreateFrame("Frame",nil,scroll)
-local CW=W-202
 canvas:SetSize(CW,1); scroll:SetScrollChild(canvas)
 scroll:EnableMouseWheel(true)
 scroll:SetScript("OnMouseWheel",function(self,delta)
@@ -142,48 +163,89 @@ local slider=CreateFrame("Slider",nil,root,"UIPanelScrollBarTemplate")
 position(slider,root,W-18,76,14,H-102); slider:SetMinMaxValues(0,0); slider:SetValueStep(1); slider:SetValue(0)
 slider:SetScript("OnValueChanged",function(_,v) scroll:SetVerticalScroll(v) end)
 scroll:SetScript("OnVerticalScroll",function(_,v) if math.abs(slider:GetValue()-v)>1 then slider:SetValue(v) end end)
--- Native WoW grip with anchored, aspect-ratio-preserving drag scaling.
-local resizeGrip=CreateFrame("Button","PartyAtlasResizeGrip",root)
-position(resizeGrip,root,W-26,H-26,23,23)
-resizeGrip:SetFrameLevel(root:GetFrameLevel()+16)
-resizeGrip:EnableMouse(true)
-resizeGrip:RegisterForClicks("LeftButtonUp","RightButtonUp")
-resizeGrip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-resizeGrip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-resizeGrip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
-resizeGrip:SetScript("OnMouseDown",function(_,button)
+-- All eight edge/corner handles move actual window boundaries. The
+-- grip texture marks the familiar lower-right handle; other borders are
+-- highlighted only when hovered. The page reflows at a bounded cadence.
+local resizeHandles={}
+local function resizeBegin(self,button)
   if button=="RightButton" then
-    finishResize(); pinHostTopLeft(); PL.Init().dashboardScale=nil; setDashboardScale(defaultDashboardScale())
+    finishResize()
+    local db=PL.Init(); db.dashboardScale=nil; db.dashboardWidth=nil; db.dashboardHeight=nil
+    local w,h=defaultWindowSize(); local l,t=currentWindowOrigin()
+    setWindowSize(w,h,l,t)
+    if render and root:IsShown() and dirty then render() end
     return
   end
   if button~="LeftButton" then return end
   local x,y=GetCursorPosition()
   local uiScale=UIParent:GetEffectiveScale() or 1
-  if not x or not y or uiScale<=0 then return end
-  pinHostTopLeft()
-  resizeDrag={x=x,y=y,scale=dashboardScale,uiScale=uiScale}
+  local l,t=currentWindowOrigin()
+  if not x or not y or uiScale<=0 or l==nil or t==nil then return end
+  resizeDrag={x=x,y=y,w=W,h=H,left=l,top=t,uiScale=uiScale,hx=self.hx,hy=self.hy,elapsed=0}
   if GameTooltip then GameTooltip:Hide() end
-end)
-resizeGrip:SetScript("OnUpdate",function()
+end
+local function resizeUpdate(_,dt)
   if not resizeDrag then return end
-  local x,y=GetCursorPosition()
-  if not x or not y then return end
   local d=resizeDrag
-  local dx,dy=(x-d.x)/d.uiScale,(d.y-y)/d.uiScale
-  setDashboardScale(d.scale+(dx*W+dy*H)/(W*W+H*H))
+  d.elapsed=d.elapsed+(dt or 0)
+  if d.elapsed<.12 then return end
+  d.elapsed=0
+  local x,y=GetCursorPosition(); if not x or not y then return end
+  local minW,minH,maxW,maxH,sw,sh=sizeBounds()
+  local dx,dy=(x-d.x)/d.uiScale,(y-d.y)/d.uiScale
+  local w=d.hx==0 and d.w or d.w+d.hx*dx
+  local h=d.hy==0 and d.h or d.h+d.hy*dy
+  if d.hx<0 then maxW=math.min(maxW,d.left+d.w) elseif d.hx>0 then maxW=math.min(maxW,sw-d.left) end
+  if d.hy>0 then maxH=math.min(maxH,d.h-d.top) elseif d.hy<0 then maxH=math.min(maxH,sh+d.top) end
+  w=math.max(minW,math.min(maxW,w)); h=math.max(minH,math.min(maxH,h))
+  w=math.floor(w+.5); h=math.floor(h+.5)
+  if setWindowSize(w,h,d.hx<0 and d.left+d.w-w or d.left,d.hy>0 and d.top-d.h+h or d.top) and root:IsShown() and render then render() end
+end
+local function newHandle(name,hx,hy)
+  local b=CreateFrame("Button",name,root); b.hx=hx; b.hy=hy
+  b:SetFrameLevel(root:GetFrameLevel()+16); b:EnableMouse(true)
+  b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+  local hi=b:CreateTexture(nil,"HIGHLIGHT"); hi:SetAllPoints()
+  if hi.SetColorTexture then hi:SetColorTexture(.91,.74,.43,.20) else hi:SetTexture("Interface\\Buttons\\WHITE8X8"); hi:SetVertexColor(.91,.74,.43,.20) end
+  b:SetScript("OnMouseDown",resizeBegin)
+  b:SetScript("OnMouseUp",function(_,button)
+    if button=="LeftButton" and resizeDrag then resizeDrag.elapsed=.12; resizeUpdate(nil,0); finishResize() end
+  end)
+  b:SetScript("OnEnter",function(self)
+    if not GameTooltip or resizeDrag then return end
+    GameTooltip:SetOwner(self,"ANCHOR_CURSOR"); GameTooltip:ClearLines()
+    GameTooltip:AddLine("Resize PartyAtlas",.91,.74,.43)
+    GameTooltip:AddLine("Drag any edge or corner • Right-click to reset",.76,.72,.62)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  resizeHandles[#resizeHandles+1]=b
+  return b
+end
+newHandle("PartyAtlasResizeLeft",-1,0); newHandle("PartyAtlasResizeRight",1,0)
+newHandle("PartyAtlasResizeTop",0,1); newHandle("PartyAtlasResizeBottom",0,-1)
+newHandle("PartyAtlasResizeTopLeft",-1,1); newHandle("PartyAtlasResizeTopRight",1,1)
+newHandle("PartyAtlasResizeBottomLeft",-1,-1)
+local resizeGrip=newHandle("PartyAtlasResizeGrip",1,-1)
+local gripTexture=resizeGrip:CreateTexture(nil,"ARTWORK"); gripTexture:SetAllPoints()
+gripTexture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+local sizePulse=CreateFrame("Frame",nil,root)
+sizePulse:SetScript("OnUpdate",function(self,dt)
+  if resizeDrag and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+    resizeDrag.elapsed=.12; resizeUpdate(nil,0); finishResize()
+  else resizeUpdate(self,dt) end
 end)
-resizeGrip:SetScript("OnMouseUp",function(_,button) if button=="LeftButton" then finishResize() end end)
-resizeGrip:SetScript("OnEnter",function(self)
-  if not GameTooltip or resizeDrag then return end
-  GameTooltip:SetOwner(self,"ANCHOR_LEFT")
-  GameTooltip:ClearLines(); GameTooltip:AddLine("Resize PartyAtlas",.91,.74,.43)
-  GameTooltip:AddLine("Drag to resize • Right-click to restore default size",.76,.72,.62)
-  GameTooltip:Show()
-end)
-resizeGrip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+-- Emergency horizontal scroll on screens too narrow for readable content;
+-- ordinary resizing reflows the layout above this minimum instead.
+local horizontal=CreateFrame("Slider",nil,root)
+horizontal:SetOrientation("HORIZONTAL"); horizontal:SetValueStep(1)
+horizontal:SetMinMaxValues(0,0); horizontal:SetValue(0)
+horizontal:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+fill(horizontal,colors.dark); edge(horizontal,colors.border)
+horizontal:SetScript("OnValueChanged",function(_,v) scroll:SetHorizontalScroll(v) end)
+horizontal:Hide()
 local view="Overview"
 local selection=nil
-local dirty=true
 local filter=""
 local expanded={}
 local professionAlts=false
@@ -199,7 +261,6 @@ end)
 search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
 search:Hide()
-local render
 local feedbackInput,feedbackEdit
 local function switch(v,k)
   local same=view==v and selection==k
@@ -220,9 +281,22 @@ for i,v in ipairs({"Overview","Professions","Quest log","Finances","Settings"}) 
   b.pltext:ClearAllPoints(); position(b.pltext,b,34,0,110,33); b.pltext:SetJustifyH("LEFT")
 end
 local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,266,142,22); rosterTitle:SetText("PARTY MEMBERS")
+local rosterScroll=CreateFrame("ScrollFrame","PartyAtlasRosterScroll",side)
+position(rosterScroll,side,10,291,143,300)
+local rosterCanvas=CreateFrame("Frame",nil,rosterScroll)
+rosterCanvas:SetSize(143,1); rosterScroll:SetScrollChild(rosterCanvas)
+local rosterSlider=CreateFrame("Slider",nil,side,"UIPanelScrollBarTemplate")
+position(rosterSlider,side,153,291,12,300); rosterSlider:SetMinMaxValues(0,0); rosterSlider:SetValue(0)
+rosterSlider:SetValueStep(1); rosterSlider:Hide()
+rosterSlider:SetScript("OnValueChanged",function(_,v) rosterScroll:SetVerticalScroll(v) end)
+rosterScroll:SetScript("OnVerticalScroll",function(_,v) if math.abs(rosterSlider:GetValue()-v)>1 then rosterSlider:SetValue(v) end end)
+rosterScroll:EnableMouseWheel(true)
+rosterScroll:SetScript("OnMouseWheel",function(self,delta)
+  self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*35)))
+end)
 local sidebarMembers={}
 for i=1,10 do
-  local b=button(side,10,291+(i-1)*34,150,30,"",function() end,colors.side); b:Hide()
+  local b=button(rosterCanvas,0,(i-1)*34,143,30,"",function() end,colors.side); b:Hide()
   sidebarMembers[i]=b
 end
 local modal
@@ -302,6 +376,55 @@ feedbackEdit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 feedbackInput:SetScript("OnHide",function() if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
 root:SetScript("OnHide",function() finishResize(); if feedbackEdit:HasFocus() then feedbackEdit:ClearFocus() end end)
 feedbackInput:Hide()
+layoutChrome=function()
+  local viewport=math.max(120,W-202)
+  local oldCW=CW; CW=math.max(648,viewport)
+  local hscroll=CW>viewport
+  local compact=W<850
+  local barH=compact and 91 or 60
+  local scrollY=barH+16
+  local sh=math.max(70,H-scrollY-17-(hscroll and 17 or 0))
+  position(side,root,2,2,168,H-4)
+  position(header,root,170,2,W-172,barH)
+  position(footer,side,14,H-48,145,36)
+  position(partyButton,side,10,H-90,150,32)
+  local rosterH=math.max(20,H-390)
+  position(rosterScroll,side,10,291,143,rosterH); position(rosterSlider,side,153,291,12,rosterH)
+  local hw=W-172
+  position(close,header,hw-36,9,34,34)
+  if compact then
+    position(heading,header,18,4,math.max(40,hw-60),27)
+    position(info,header,18,30,math.max(40,hw-60),16)
+    local bw=math.min(110,(hw-40)/3)
+    position(sync,header,9,51,bw-3,30); position(addb,header,9+bw,51,bw-3,30); position(settings,header,9+2*bw,51,bw-3,30)
+  else
+    position(heading,header,18,7,math.max(60,hw-400),30)
+    position(info,header,18,36,math.max(60,hw-400),17)
+    position(sync,header,hw-396,15,107,32); position(addb,header,hw-279,15,110,32); position(settings,header,hw-162,15,108,32)
+  end
+  position(scroll,root,184,scrollY,viewport,sh)
+  position(slider,root,W-18,scrollY,14,math.max(24,sh-9))
+  canvas:SetWidth(CW)
+  if hscroll then
+    position(horizontal,root,184,H-33,viewport,12)
+    horizontal:SetMinMaxValues(0,CW-viewport); horizontal:Show()
+    local v=math.min(horizontal:GetValue(),CW-viewport)
+    horizontal:SetValue(v); scroll:SetHorizontalScroll(v)
+  else horizontal:SetValue(0); scroll:SetHorizontalScroll(0); horizontal:Hide() end
+  if oldCW~=CW then feedbackInput:SetWidth(CW-16); feedbackEdit:SetWidth(CW-28) end
+  -- Thin edges and larger corners, each covering only the outer border.
+  local c=18; local e=6
+  for _,b in ipairs(resizeHandles) do
+    local x,y,w,h
+    if b.hx~=0 and b.hy~=0 then
+      local n=b==resizeGrip and 23 or c
+      x=b.hx<0 and 0 or W-n; y=b.hy>0 and 0 or H-n; w=n; h=n
+    elseif b.hx~=0 then x=b.hx<0 and 0 or W-e; y=c; w=e; h=H-2*c
+    else x=c; y=b.hy>0 and 0 or H-e; w=W-2*c; h=e end
+    position(b,root,x,y,w,h)
+  end
+end
+layoutChrome()
 local feedbackCopy
 local used={}
 local function acquire(kind,parent)
@@ -473,7 +596,9 @@ local function displayName(d)
 end
 local CARDH=730
 local STATW=174
-local COLS=2
+local function rosterColumns()
+  return math.max(1,math.min(4,math.floor((CW+12)/522)))
+end
 -- Keep a separate pair of model widgets for each character. A recycled party
 -- slot or target must never leave someone else's model visible on a card.
 local function modelCard(parent,d,k,w,h)
@@ -718,13 +843,17 @@ local function summary(list)
 end
 local function detail(entry)
   local d=entry.d
-  card(canvas,0,0,418+STATW,entry)
-  local x=432+STATW; local w=CW-x
+  local sideBySide=CW>=1040
+  local cardW=sideBySide and math.max(592,math.min(730,CW*.5)) or CW
+  card(canvas,0,0,cardW,entry)
+  local x=sideBySide and cardW+14 or 0
+  local w=CW-x
+  local top=sideBySide and 0 or CARDH+16
   local allKey="loot:"..entry.key
   local all=expanded[allKey]
-  label(canvas,x,0,w-165,24,all and "All session loot" or "Recent notable loot",18,colors.white)
-  action(canvas,x+w-160,0,160,25,all and "Show notable loot" or "All session loot",function() expanded[allKey]=not all; dirty=true end)
-  local y=31
+  label(canvas,x,top,w-165,24,all and "All session loot" or "Recent notable loot",18,colors.white)
+  action(canvas,x+w-160,top,160,25,all and "Show notable loot" or "All session loot",function() expanded[allKey]=not all; dirty=true end)
+  local y=top+31
   for _,it in ipairs(array(all and d.sessionLoot or d.recentLoot)) do
     if type(it)=="table" then
       itemRow(canvas,x,y,w-148,30,"Loot",it,false)
@@ -732,7 +861,7 @@ local function detail(entry)
       y=y+33
     end
   end
-  if y==31 then label(canvas,x,y,w,22,"No recent loot synced",12,colors.muted); y=y+30 end
+  if y==top+31 then label(canvas,x,y,w,22,"No recent loot synced",12,colors.muted); y=y+30 end
   y=y+18
   label(canvas,x,y,w,24,"Proficiencies",18,colors.white); y=y+30
   for _,q in ipairs(array(d.prof)) do if type(q)=="table" then
@@ -741,9 +870,10 @@ local function detail(entry)
     progress(canvas,x,y+24,w,4,ccolor(d),(tonumber(q.level) or 0)/math.max(1,tonumber(q.max) or 1)); y=y+40
   end end
   y=y+10
-  action(canvas,x,y,140,28,"Craftable recipes",function() switch("Professions",entry.key) end)
-  action(canvas,x+150,y,140,28,"Quest log",function() switch("Quest log",entry.key) end)
-  action(canvas,x+300,y,135,28,"Set display name",function()
+  local bw=(w-20)/3
+  action(canvas,x,y,bw,28,"Craftable recipes",function() switch("Professions",entry.key) end)
+  action(canvas,x+bw+10,y,bw,28,"Quest log",function() switch("Quest log",entry.key) end)
+  action(canvas,x+2*(bw+10),y,bw,28,"Set display name",function()
     prompt("Display name","Use a friendly label, e.g. Alex or Sam.",displayName(d),function(n)
       PL.Init().aliases[entry.key]=n:sub(1,40); dirty=true; return true,"Saved"
     end)
@@ -871,8 +1001,8 @@ local function questDetails(x,top,width,entries,id,title,selectedEntry)
   if selectedEntry and not PL.Visible(selectedEntry.d.name,false) then
     y=y+12; label(panel,14,y,width-28,22,"Selected character",14,colors.gold); y=y+24
     local state,tint=questState(selectedEntry.d,id)
-    label(panel,14,y,210,25,displayName(selectedEntry.d),12,ccolor(selectedEntry.d))
-    label(panel,235,y,136,25,state,12,tint); y=y+29
+    label(panel,14,y,math.max(95,width*.48-15),25,displayName(selectedEntry.d),12,ccolor(selectedEntry.d))
+    label(panel,width*.48,y,width*.52-14,25,state,12,tint,"RIGHT"); y=y+29
   end
   local idx,shareable=PL.QuestShareInfo(id)
   if shareable then
@@ -893,8 +1023,8 @@ local function questDetails(x,top,width,entries,id,title,selectedEntry)
       if q.prereqAny then local found=false; for _,qid in ipairs(q.prereqAny) do if history[qid] then found=true end end; if not found then missing=true end end
       if missing then state="Prereq not recorded"; tint=colors.gold end
     end
-    label(panel,14,y,210,25,displayName(d),12,ccolor(d))
-    label(panel,235,y,136,25,state,12,tint); y=y+27
+    label(panel,14,y,math.max(95,width*.48-15),25,displayName(d),12,ccolor(d))
+    label(panel,width*.48,y,width*.52-14,25,state,12,tint,"RIGHT"); y=y+27
   end
   panel:SetHeight(y+12); return top+y+12
 end
@@ -1007,17 +1137,20 @@ local function leftAction(parent,x,y,w,h,caption,callback,active)
 end
 local function listPage(entries)
   local isProf=view=="Professions"
-  local width=isProf and (CW-24) or 470
+  local width=isProf and (CW-24) or math.min(470,math.floor(CW*.43))
   local detailsX=width+18; local detailsW=CW-detailsX-8
   local detailEnd=0
   search:Show()
-  label(canvas,365,3,345,29,isProf and "Search professions or recipes" or "Search quest names, zones, or status",12,colors.muted)
-  action(canvas,715,3,68,28,"Clear",function()
+  local searchW=math.min(340,math.floor(CW*.43))
+  search:SetWidth(searchW)
+  local clearX=CW-(isProf and 218 or 68)
+  label(canvas,searchW+18,3,math.max(60,clearX-searchW-24),29,isProf and "Search recipes" or "Search quests",12,colors.muted)
+  action(canvas,clearX,3,68,28,"Clear",function()
     filter=""; PL.questSelected=nil; search:SetText(""); search:ClearFocus(); dirty=true
   end)
   local y=46
   if isProf then
-    action(canvas,800,3,140,28,professionAlts and "Hide Alts" or "Show Alts",function()
+    action(canvas,CW-140,3,140,28,professionAlts and "Hide Alts" or "Show Alts",function()
       professionAlts=not professionAlts
       if not professionAlts then selection=nil end
       dirty=true; if render then render() end
@@ -1315,7 +1448,7 @@ local function tickerPaint()
     tapeChild:SetWidth(tapeW); tape:SetHorizontalScroll(0)
     return
   end
-  tickerStatus:SetText("vs prior recorded day low  •  "..n.." quotes  •  Hover to pause")
+  tickerStatus:SetText(CW<850 and (n.." quotes  •  Hover to pause") or ("vs prior recorded day low  •  "..n.." quotes  •  Hover to pause"))
   local widths,x={},0
   for i,r in ipairs(tickerRows) do
     widths[i]=paintQuote(i,r,x)
@@ -1336,6 +1469,15 @@ local function tickerPaint()
   if tape.UpdateScrollChildRect then try(tape.UpdateScrollChildRect,tape) end
   tickerOffset=tickerCycle>0 and tickerOffset%tickerCycle or 0
   tape:SetHorizontalScroll(tickerOffset)
+end
+local function resizeTicker()
+  if tapeW==CW-20 then return end
+  tapeW=CW-20; financeTicker:SetWidth(CW)
+  local titleW=math.min(420,math.floor(CW*.52))
+  tickerTitle:SetWidth(titleW)
+  tickerTitle:SetText(CW<850 and "AH  /  LAST SCANNED UNIT PRICES" or "AUCTION HOUSE   /   LAST SCANNED UNIT PRICES")
+  position(tickerStatus,financeTicker,titleW+10,2,CW-titleW-20,14)
+  tape:SetWidth(tapeW); tickerPaint()
 end
 local function tickerRead()
   local t=PL.Clock()
@@ -1360,7 +1502,7 @@ financeTicker:SetScript("OnUpdate",function(self,dt)
   end
 end)
 local function financePage(entries)
-  tickerRead(); financeTicker:Show()
+  resizeTicker(); tickerRead(); financeTicker:Show()
   local now=math.floor(PL.Now())
   local from=now-financeDays*86400
   if financeDays==0 then
@@ -1389,9 +1531,12 @@ local function financePage(entries)
     end
     rows[#rows+1]=f
   end
-  local mw=(CW-30)/4
+  local compact=CW<850
+  local metricCols=compact and 2 or 4
+  local mw=(CW-(metricCols-1)*10)/metricCols
+  local panelY=55+math.ceil(4/metricCols)*92
   local function metric(i,k,v,sub,tint,accent)
-    local p=rect(canvas,(i-1)*(mw+10),53,mw,82,market.card); edge(p,market.border)
+    local p=rect(canvas,((i-1)%metricCols)*(mw+10),53+math.floor((i-1)/metricCols)*92,mw,82,market.card); edge(p,market.border)
     rect(p,0,0,mw,2,accent or colors.gold)
     label(p,12,9,mw-24,17,k,10,colors.muted)
     label(p,12,28,mw-24,28,v,20,tint or colors.gold)
@@ -1401,19 +1546,26 @@ local function financePage(entries)
   metric(2,"NET WALLET FLOW",anyNet and signed(net,12) or "—",partial and "Partial • tracked only" or "Selected period",changeColor(anyNet and net or nil),changeColor(anyNet and net or nil))
   metric(3,"GOLD MOVEMENT",anyNet and coins(earned+spent,12) or "—",anyNet and ("In "..quote(earned).."g  /  Out "..quote(spent).."g") or "No tracked changes",colors.gold)
   metric(4,"TOP HOLDER",richest and coins(richest.balance,12) or "—",richest and richest.name or "No balance yet",richest and richest.color or colors.gold,richest and richest.color or colors.gold)
-  local railW=226
-  local plotW=CW-railW-30
-  local plotH=294
-  local panelH=math.max(388,110+math.max(1,#rows)*47)
-  local panel=rect(canvas,0,147,CW,panelH,market.bg); edge(panel,market.border)
-  label(panel,13,8,320,31,"Gold Exchange",20,colors.gold)
-  label(panel,14,37,315,16,"WALLET BALANCES  /  GOLD",10,colors.dim)
-  local rangeX=CW-486
+  local railW=compact and CW-24 or 226
+  local plotW=compact and CW-24 or CW-railW-30
+  local plotH=math.max(240,math.min(420,math.floor(scroll:GetHeight()*.43)))
+  local rangeY=compact and 48 or 12
+  local graphY=compact and 86 or 58
+  local captionY=graphY+plotH+2
+  local railCols=compact and math.max(1,math.min(3,math.floor((railW-10)/215))) or 1
+  local railRows=math.max(1,math.ceil(#rows/railCols))
+  local railY=compact and captionY+25 or 53
+  local railH=43+railRows*47+8
+  local panelH=math.max(captionY+28,railY+railH+11)
+  local panel=rect(canvas,0,panelY,CW,panelH,market.bg); edge(panel,market.border)
+  label(panel,13,8,compact and CW-26 or CW-500,31,"Gold Exchange",20,colors.gold)
+  label(panel,14,compact and 33 or 37,315,16,"WALLET BALANCES  /  GOLD",10,colors.dim)
+  local rangeX=compact and 13 or CW-486
   for i,days in ipairs({1,7,14,30,0}) do
-    local d=days; local b=action(panel,rangeX+(i-1)*74,12,70,25,d==0 and "All time" or d==1 and "24 hours" or d.." days",function() financeDays=d; dirty=true; render() end)
+    local d=days; local b=action(panel,rangeX+(i-1)*74,rangeY,70,25,d==0 and "All time" or d==1 and "24 hours" or d.." days",function() financeDays=d; dirty=true; render() end)
     if financeDays==d then fill(b,{.29,.23,.12,1}); edge(b,colors.gold); b.label:SetTextColor(rgba(colors.gold)) else edge(b,market.border) end
   end
-  local fit=action(panel,CW-106,12,93,25,financeFit and "Fit data: ON" or "Fit data: OFF",function() financeFit=not financeFit; dirty=true; render() end)
+  local fit=action(panel,CW-106,rangeY,93,25,financeFit and "Fit data: ON" or "Fit data: OFF",function() financeFit=not financeFit; dirty=true; render() end)
   edge(fit,financeFit and colors.gold or market.border); fit.label:SetTextColor(rgba(financeFit and colors.gold or colors.muted))
   -- Fit to actual timestamps in the selected range, never stretch a single
   -- observation into an invented line or imply missing history is zero.
@@ -1424,7 +1576,7 @@ local function financePage(entries)
     if graphTo-graphFrom<1800 then graphFrom=math.max(from,graphTo-1800) end
   end
   if graphTo<=graphFrom then graphFrom=graphTo-1 end
-  position(financeGraph,panel,12,58,plotW,plotH); financeGraph:Show()
+  position(financeGraph,panel,12,graphY,plotW,plotH); financeGraph:Show()
   fill(financeGraph,market.bg); graphClear(); lineUsed=0
   local left,right,top,bottom=10,plotW-62,12,plotH-28
   local step=10000
@@ -1435,7 +1587,7 @@ local function financePage(entries)
   local ceiling=math.max(step,math.ceil(max/step)*step)
   local function xx(t) return left+math.max(0,math.min(1,(t-graphFrom)/math.max(1,graphTo-graphFrom)))*(right-left) end
   local function yy(v) return bottom-math.max(0,math.min(1,v/ceiling))*(bottom-top) end
-  local ticks=6
+  local ticks=math.max(3,math.min(6,math.floor((right-left)/104)))
   for i=0,ticks do
     local x=left+(right-left)*i/ticks
     rect(financeGraph,x,top,1,bottom-top,market.grid)
@@ -1471,26 +1623,27 @@ local function financePage(entries)
   end
   financeDraw={rows=rows,left=left,right=right,top=top,bottom=bottom,from=graphFrom,now=graphTo}
   if shown==0 then label(financeGraph,left,top,right-left,bottom-top,"No recorded balances for visible players.",13,colors.dim,"CENTER") end
-  local railX=CW-railW-9
-  local rail=rect(panel,railX,53,railW,panelH-64,market.card); edge(rail,market.border)
+  local railX=compact and 12 or CW-railW-9
+  local rail=rect(panel,railX,railY,railW,panelH-railY-11,market.card); edge(rail,market.border)
   label(rail,10,7,railW-20,18,"MARKET WATCH",11,colors.gold)
   label(rail,10,25,railW-20,15,"Gold  •  Tracked change",10,colors.dim)
   for i,r in ipairs(rows) do
     local key=r.key; local hidden=financeHidden[key]
-    local b=action(rail,5,43+(i-1)*47,railW-10,44,"",function() financeHidden[key]=not financeHidden[key]; dirty=true; render() end)
+    local rw=(railW-10)/railCols
+    local b=action(rail,5+((i-1)%railCols)*rw,43+math.floor((i-1)/railCols)*47,rw-3,44,"",function() financeHidden[key]=not financeHidden[key]; dirty=true; render() end)
     fill(b,i%2==1 and market.row or market.rowAlt)
     rect(b,0,0,3,44,hidden and colors.dim or r.color)
-    label(b,9,3,railW-34,17,(hidden and "+ " or "− ")..r.name,11,hidden and colors.dim or r.color)
+    label(b,9,3,rw-24,17,(hidden and "+ " or "− ")..r.name,11,hidden and colors.dim or r.color)
     label(b,9,22,88,17,r.balance and quote(r.balance).."g" or "—",13,hidden and colors.dim or colors.white)
-    label(b,95,22,railW-116,17,signed(r.net,8),11,hidden and colors.dim or changeColor(r.net),"RIGHT")
+    label(b,95,22,rw-107,17,signed(r.net,8),11,hidden and colors.dim or changeColor(r.net),"RIGHT")
   end
   if #rows==0 then label(rail,10,47,railW-20,27,"No wallets yet",11,colors.dim) end
-  label(panel,14,354,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
-  local y=147+panelH+12
-  label(canvas,0,y,340,27,"Market ledger",18,colors.gold)
+  label(panel,14,captionY,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
+  local y=panelY+panelH+12
+  label(canvas,0,y,math.min(340,CW-360),27,"Market ledger",18,colors.gold)
   local repair=PL.FinanceRepairCandidate()
   if repair then
-    label(canvas,340,y,CW-535,27,partial and "* Partial history" or "Selected period",11,colors.dim,"RIGHT")
+    label(canvas,CW-350,y,155,27,partial and "* Partial history" or "Selected period",11,colors.dim,"RIGHT")
     action(canvas,CW-187,y,187,25,repair.kind=="legacy" and "Review cached zero" or "Correct false zero",function()
       local detail=repair.kind=="legacy" and ("Discard cached zero at "..graphStamp(repair.from).."? Only if it was incorrect.")
         or ("Remove the zero at "..graphStamp(repair.from).." and its matching "..quote(repair.amount).."g false drop/recovery?")
@@ -1510,20 +1663,26 @@ local function financePage(entries)
     if a.balance==nil then return false elseif b.balance==nil then return true end
     return a.balance>b.balance
   end)
-  local cols={{0,45,"#","CENTER"},{45,224,"Player","LEFT"},{269,166,"Balance","RIGHT"},{435,151,"Inflow","RIGHT"},{586,151,"Outflow","RIGHT"},{737,166,"Net flow","RIGHT"},{903,CW-903,"Change %","RIGHT"}}
+  local rankW=math.min(45,CW*.055)
+  local playerW=math.max(126,CW*.205)
+  local remaining=CW-rankW-playerW
+  local widths={rankW,playerW,remaining*.21,remaining*.19,remaining*.19,remaining*.22,remaining*.19}
+  local titles={"#","Player","Balance","Inflow","Outflow","Net flow","Change %"}
+  local align={"CENTER","LEFT","RIGHT","RIGHT","RIGHT","RIGHT","RIGHT"}
   local head=rect(canvas,0,y,CW,25,market.card); edge(head,market.border)
-  for _,c in ipairs(cols) do label(head,c[1]+5,0,c[2]-10,25,c[3],11,colors.muted,c[4]) end
+  local cx=0
+  for i,w in ipairs(widths) do label(head,cx+4,0,w-8,25,titles[i],11,colors.muted,align[i]); cx=cx+w end
   y=y+27
   for i,r in ipairs(ranked) do
     local p=rect(canvas,0,y,CW,30,i%2==1 and market.row or market.rowAlt)
     rect(p,0,0,3,30,r.color)
-    label(p,5,0,35,30,r.balance~=nil and tostring(i) or "—",11,colors.dim,"CENTER")
-    label(p,50,0,214,30,r.name..(r.partial and " *" or ""),12,r.color)
-    label(p,274,0,156,30,r.balance~=nil and coins(r.balance,10) or "—",12,colors.gold,"RIGHT")
-    label(p,440,0,141,30,r.earned~=nil and ("+"..coins(r.earned,10)) or "—",12,market.up,"RIGHT")
-    label(p,591,0,141,30,r.spent~=nil and ("-"..coins(r.spent,10)) or "—",12,market.down,"RIGHT")
-    label(p,742,0,156,30,signed(r.net,10),12,changeColor(r.net),"RIGHT")
-    label(p,908,0,CW-913,30,pctText(r.pct),12,changeColor(r.pct),"RIGHT")
+    local values={r.balance~=nil and tostring(i) or "—",r.name..(r.partial and " *" or ""),r.balance~=nil and coins(r.balance,10) or "—",r.earned~=nil and ("+"..coins(r.earned,10)) or "—",r.spent~=nil and ("-"..coins(r.spent,10)) or "—",signed(r.net,10),pctText(r.pct)}
+    local tints={colors.dim,r.color,colors.gold,market.up,market.down,changeColor(r.net),changeColor(r.pct)}
+    local x=0
+    for j,w in ipairs(widths) do
+      label(p,x+4,0,w-8,30,values[j],j==1 and 11 or 12,tints[j],align[j])
+      x=x+w
+    end
     y=y+32
   end
   y=y+wrapped(canvas,4,y+5,CW-8,"* Partial history. Inflow/outflow includes transfers, not profit. Change % requires a nonzero tracked starting balance and a reconciled ending balance. Cached snapshots remain isolated; fit data only changes the chart view.",11,colors.dim)
@@ -1636,7 +1795,7 @@ local function settingsExtras(y)
 end
 local function settingsPage()
   local db=PL.Init(); local g=db.group; local y=0
-  label(canvas,0,y,480,30,"Group management",21,colors.gold)
+  label(canvas,0,y,CW-265,30,"Group management",21,colors.gold)
   action(canvas,CW-255,y,250,30,"Submit bug / suggestion",function() switch("Feedback") end); y=y+38
   if not g then
     label(canvas,0,y,CW,30,"Create a private group or accept an invitation. WoW party membership is ignored.",14,colors.muted); y=y+38
@@ -1663,17 +1822,19 @@ local function settingsPage()
     end
     y=y+10
   end
-  label(canvas,0,y,330,24,"Member",13,colors.muted)
-  label(canvas,340,y,460,24,"Permissions: Invite / Remove / Edit group",13,colors.muted); y=y+30
+  local memberW=math.min(330,math.floor(CW*.30))
+  local propW=(CW-memberW-20)/4
+  label(canvas,0,y,memberW-8,24,"Member",13,colors.muted)
+  label(canvas,memberW,y,CW-memberW,24,"Permissions: Invite / Remove / Edit group",12,colors.muted); y=y+30
   for _,r in pairs(PL.Roster()) do
     local member=r.name
-    label(canvas,0,y,330,30,text(member)..(PL.NameKey(member)==PL.NameKey(g.owner) and " (Owner)" or "")..(PL.PeerVersion(member) and " • "..text(PL.PeerVersion(member)) or ""),13,colors.white)
+    label(canvas,0,y,memberW-8,30,text(member)..(PL.NameKey(member)==PL.NameKey(g.owner) and " (Owner)" or "")..(PL.PeerVersion(member) and " • "..text(PL.PeerVersion(member)) or ""),13,colors.white)
     if PL.NameKey(member)~=PL.NameKey(g.owner) then
       for i,p in ipairs({"invite","remove","edit"}) do
         local perm=p; local value=r.permissions and r.permissions[p]
-        action(canvas,340+(i-1)*150,y,140,30,p..": "..(value and "On" or "Off"),function() local ok,msg=PL.SetPermission(member,perm,not value); PL.Notice(msg) end)
+        action(canvas,memberW+(i-1)*propW,y,propW-5,30,p..": "..(value and "On" or "Off"),function() local ok,msg=PL.SetPermission(member,perm,not value); PL.Notice(msg) end)
       end
-      if PL.Can("remove") then action(canvas,CW-140,y,135,30,"Remove member",function() prompt("Remove member","Type REMOVE to confirm.","",function(v) if v~="REMOVE" then return false,"Type REMOVE" end; return PL.RemovePeer(member) end) end) end
+      if PL.Can("remove") then action(canvas,memberW+3*propW,y,propW-5,30,"Remove member",function() prompt("Remove member","Type REMOVE to confirm.","",function(v) if v~="REMOVE" then return false,"Type REMOVE" end; return PL.RemovePeer(member) end) end) end
     end
     y=y+36
   end
@@ -1698,6 +1859,12 @@ render=function()
       local k=entry.key; b:SetScript("OnClick",function() switch("Character",k) end)
     else b:Hide() end
   end
+  local rosterHeight=math.max(1,math.min(#entries,#sidebarMembers)*34)
+  rosterCanvas:SetHeight(math.max(rosterScroll:GetHeight(),rosterHeight))
+  local rosterRange=math.max(0,rosterHeight-rosterScroll:GetHeight())
+  rosterSlider:SetMinMaxValues(0,rosterRange)
+  if rosterRange>0 then rosterSlider:Show() else rosterSlider:Hide() end
+  rosterScroll:SetVerticalScroll(math.min(rosterScroll:GetVerticalScroll(),rosterRange))
   partyButton.pltext:SetText(PL.Init().group and "Group settings" or "Create / join group")
   local height=0
   if view=="Settings" then height=settingsPage()
@@ -1706,11 +1873,11 @@ render=function()
   elseif view=="Alts" then
     local main
     for _,e in ipairs(entries) do if e.key==selection then main=e end end
-    local y=0; local n=0
+    local y=0; local n=0; local cols=rosterColumns(); local w=(CW-(cols-1)*12)/cols
     if main then for _,alt in pairs(PL.AltNames(main.d.name)) do
-      for _,e in ipairs(members(true)) do if PL.SameName(e.d.name,alt) then card(canvas,(n%COLS)*((CW-12)/COLS+12),math.floor(n/COLS)*(CARDH+12),(CW-12)/COLS,e); n=n+1 end end
+      for _,e in ipairs(members(true)) do if PL.SameName(e.d.name,alt) then card(canvas,(n%cols)*(w+12),math.floor(n/cols)*(CARDH+12),w,e); n=n+1 end end
     end end
-    height=math.ceil(n/COLS)*(CARDH+12)
+    height=math.ceil(n/cols)*(CARDH+12)
   elseif view=="Character" then
     local selected
     for _,e in ipairs(members(true)) do if e.key==selection then selected=e; break end end
@@ -1724,7 +1891,7 @@ render=function()
     if view=="Overview" then summary(entries); y=94; label(canvas,0,y,CW,26,"Party roster",18,colors.white); y=y+33 end
     if #entries==0 then label(canvas,0,y,CW,40,"Waiting for character data. Use Refresh / sync or add a member.",15,colors.muted); height=y+55
     else
-      local cols=COLS; local w=(CW-12)/cols
+      local cols=rosterColumns(); local w=(CW-(cols-1)*12)/cols
       for i,e in ipairs(entries) do card(canvas,((i-1)%cols)*(w+12),y+math.floor((i-1)/cols)*(CARDH+12),w,e) end
       height=y+math.ceil(#entries/cols)*(CARDH+12)
     end
@@ -1768,7 +1935,7 @@ local timer=CreateFrame("Frame")
 for _,event in ipairs({"GROUP_ROSTER_UPDATE","PARTY_MEMBERS_CHANGED","RAID_ROSTER_UPDATE","PLAYER_TARGET_CHANGED","PLAYER_FOCUS_CHANGED","UNIT_MODEL_CHANGED","UNIT_PORTRAIT_UPDATE","UNIT_CONNECTION","UNIT_NAME_UPDATE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(timer.RegisterEvent,timer,event) end
 timer:SetScript("OnEvent",function(_,event)
   if (event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED") and root:IsShown() then
-    finishResize(); setDashboardScale(PL.Init().dashboardScale or defaultDashboardScale())
+    finishResize(); setSavedWindowSize()
   end
   if root:IsShown() and (view=="Overview" or view=="Character" or view=="Alts") then dirty=true end
 end)
@@ -1808,7 +1975,7 @@ end)
 local function open()
   if root:IsShown() then root:Hide(); return end
   PL.Init()
-  setDashboardScale(PL.Init().dashboardScale or defaultDashboardScale())
+  setSavedWindowSize()
   PL.RefreshSelf(); root:Show(); render()
   if view=="Feedback" and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
   PL.Request()

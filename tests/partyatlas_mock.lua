@@ -16,7 +16,7 @@ local function newClient(name,money,db)
     if objectName then env[objectName]=o end
     return o
   end
-  function methods:SetSize(w,h) self.w=w; self.h=h end
+  function methods:SetSize(w,h) assert(w>=0 and h>=0,"nonnegative frame dimensions"); self.w=w; self.h=h end
   function methods:SetWidth(w) self.w=w end
   function methods:SetHeight(h) self.h=h end
   function methods:GetWidth() return self.w end
@@ -83,8 +83,20 @@ local function newClient(name,money,db)
   function methods:SetScale(v) self.scale=v end
   function methods:GetScale() return self.scale or 1 end
   function methods:GetEffectiveScale() return (self.scale or 1)*(self.parent and self.parent:GetEffectiveScale() or 1) end
-  function methods:GetLeft() return 0 end
-  function methods:GetTop() return self.h end
+  function methods:SetPoint(point,relative,relativePoint,x,y) self.anchor={point=point,relative=relative,x=x or 0,y=y or 0} end
+  function methods:ClearAllPoints() self.anchor=nil end
+  function methods:GetLeft()
+    if self.objectName=="PartyAtlasWindowHost" then
+      return self.anchor and self.anchor.point=="TOPLEFT" and self.anchor.x or (self.parent.w-self.w)/2
+    end
+    return 0
+  end
+  function methods:GetTop()
+    if self.objectName=="PartyAtlasWindowHost" then
+      return self.anchor and self.anchor.point=="TOPLEFT" and self.parent.h+self.anchor.y or (self.parent.h+self.h)/2
+    end
+    return self.h
+  end
   function methods:ClearLines() self.lines=0 end
   function methods:NumLines() return self.lines or 0 end
   function methods:AddLine() self.lines=(self.lines or 0)+1 end
@@ -259,8 +271,7 @@ local function clickLabel(env,title)
   end
   return false
 end
--- Overview remains the only roster page; individual character detail still
--- opens directly. The window scales inside its host and persists locally.
+-- Native window geometry, fixed scale, independent axes and all eight handles.
 assert(not clickLabel(a,"Characters"),"redundant Characters navigation removed")
 assert(clickLabel(a,"Details"),"individual character details retained")
 assert(clickLabel(a,"Overview"),"back to overview")
@@ -268,25 +279,53 @@ local grip=a.PartyAtlasResizeGrip
 local dashboard=a.PartyLedgerDashboard
 local windowHost=a.PartyAtlasWindowHost
 assert(grip and grip:IsVisible() and dashboard.parent==windowHost,"visible native resize grip with unscaled host")
-local originalScale=dashboard:GetScale()
-a.cursorX,a.cursorY=900,400
-grip.scripts.OnMouseDown(grip,"LeftButton")
-a.cursorX,a.cursorY=774,478
-grip.scripts.OnUpdate(grip,.1)
-assert(math.abs(dashboard:GetScale()-(originalScale-.1))<.0001,"drag decreases scale proportionally")
-assert(math.abs(windowHost.w-1260*dashboard:GetScale())<.001 and math.abs(windowHost.h-780*dashboard:GetScale())<.001,"host bounds track scaled window")
-grip.scripts.OnMouseUp(grip,"LeftButton")
-local saved=a.PartyLedgerDB.dashboardScale
-assert(saved==dashboard:GetScale(),"chosen size saved")
+local function drag(handle,dx,dy)
+  a.cursorX,a.cursorY=900,400
+  assert(handle and handle:IsVisible(),"resize handle visible")
+  handle.scripts.OnMouseDown(handle,"LeftButton")
+  a.cursorX,a.cursorY=900+dx,400+dy
+  a.tick(.15)
+  handle.scripts.OnMouseUp(handle,"LeftButton")
+  assert(dashboard:GetScale()==1 and windowHost:GetScale()==1,"UI scale remains native")
+  assert(windowHost.w==dashboard.w and windowHost.h==dashboard.h,"host tracks real layout dimensions")
+end
+local ow,oh=dashboard.w,dashboard.h
+drag(grip,-250,180)
+assert(dashboard.w==ow-250 and dashboard.h==oh-180,"corner changes actual independent dimensions")
+local savedW,savedH=a.PartyLedgerDB.dashboardWidth,a.PartyLedgerDB.dashboardHeight
+assert(savedW==dashboard.w and savedH==dashboard.h,"chosen dimensions saved")
 a.SlashCmdList.PARTYLEDGERWINDOW(""); a.SlashCmdList.PARTYLEDGERWINDOW("")
-assert(dashboard:GetScale()==saved,"reopening restores the chosen size")
-a.cursorX,a.cursorY=900,400
-grip.scripts.OnMouseDown(grip,"LeftButton")
-a.cursorX,a.cursorY=9000,-4000
-grip.scripts.OnUpdate(grip,.1); grip.scripts.OnMouseUp(grip,"LeftButton")
-assert(windowHost.w<=a.UIParent.w-31.99 and windowHost.h<=a.UIParent.h-31.99,"maximum size fits screen")
+assert(dashboard.w==savedW and dashboard.h==savedH,"reopening restores chosen dimensions")
+local right=windowHost:GetLeft()+dashboard.w
+drag(a.PartyAtlasResizeLeft,40,0)
+assert(dashboard.w==savedW-40 and dashboard.h==savedH and windowHost:GetLeft()+dashboard.w==right,"left edge keeps right side fixed")
+local bottom=windowHost:GetTop()-dashboard.h
+drag(a.PartyAtlasResizeTop,0,40)
+assert(dashboard.w==savedW-40 and dashboard.h==savedH+40 and windowHost:GetTop()-dashboard.h==bottom,"top edge keeps bottom fixed")
+drag(a.PartyAtlasResizeRight,20,0)
+assert(dashboard.w==savedW-20 and dashboard.h==savedH+40,"right edge changes width only")
+drag(a.PartyAtlasResizeBottom,0,30)
+assert(dashboard.w==savedW-20 and dashboard.h==savedH+10,"bottom edge changes height only")
+for _,name in ipairs({"TopLeft","TopRight","BottomLeft"}) do
+  local b=a["PartyAtlasResize"..name]
+  assert(b and b:IsVisible(),"all corners available")
+  drag(b,0,0)
+end
+drag(grip,-900,900)
+assert(dashboard.w==850 and dashboard.h==440,"minimum readable dimensions")
+for _,page in ipairs({"Professions","Quest log","Settings","Overview"}) do
+  assert(clickLabel(a,page),"compact navigation "..page)
+end
+drag(grip,9000,-4000)
+assert(windowHost.w<=a.UIParent.w-23.99 and windowHost.h<=a.UIParent.h-23.99,"maximum size fits screen")
 grip.scripts.OnMouseDown(grip,"RightButton")
-assert(a.PartyLedgerDB.dashboardScale==nil and dashboard:GetScale()==originalScale,"right click resets default size")
+assert(a.PartyLedgerDB.dashboardWidth==nil and dashboard.w==ow and dashboard.h==oh,"right click resets native default size")
+-- Legacy scale is migrated once, without changing text scale.
+a.SlashCmdList.PARTYLEDGERWINDOW("")
+a.PartyLedgerDB.dashboardScale=.8
+a.SlashCmdList.PARTYLEDGERWINDOW("")
+assert(dashboard.w==1008 and dashboard.h==624 and dashboard:GetScale()==1 and a.PartyLedgerDB.dashboardScale==nil,"legacy preference migrates")
+grip.scripts.OnMouseDown(grip,"RightButton")
 a.cursorX,a.cursorY=nil,nil
 -- Mock Auctionator cache: unordered daily records, a negative mover,
 -- missing history, and a price with no cached quote. Never issue a scan.
@@ -346,6 +385,12 @@ assert(wrappedTape,"ticker loops seamlessly through its duplicated head")
 offset=tape:GetHorizontalScroll()
 assert(clickLabel(a,"7 days"),"range change while ticker moving")
 assert(tape:GetHorizontalScroll()==offset,"chart repaint does not restart ticker")
+local tapeWidth=tape.w
+drag(grip,-900,900)
+assert(tape.w<tapeWidth and tape:IsVisible(),"ticker reflows to narrower viewport")
+grip.scripts.OnMouseDown(grip,"RightButton")
+assert(tape.w==tapeWidth,"ticker restores full width")
+a.cursorX,a.cursorY=nil,nil
 local chart=a.PartyAtlasGoldChart
 assert(chart:IsVisible(),"exchange chart visible")
 chart.mouseOver=true; chart.scripts.OnUpdate(chart,1)
