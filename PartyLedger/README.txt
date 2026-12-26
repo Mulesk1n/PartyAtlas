@@ -1,4 +1,4 @@
-PARTYATLAS 0.9.0 — Rare kill log
+PARTYATLAS 0.9.1 — Goblin accounting and release notices
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,19 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.9.0
+NEW IN 0.9.1
+- The secret button in Settings keeps its secret. The ON/OFF setting remains.
+- Finances > Auction House Sales displays each character's recent confirmed
+  AH seller invoices and exact payout (after AH fees, includes deposit).
+  Open your mailbox with PartyAtlas running to log sales. Payouts may still
+  be uncollected. They are not profit or all historical sales. Only the
+  latest 100 per character per group are retained; indistinguishable invoices
+  can be undercounted. Existing private sync applies.
+- A newer version advertised by a current group member triggers an update
+  warning in the addon and a minimap indicator. WowUp installs updates;
+  the game must be restarted. A changelog appears once per version until OK.
+
+CHANGES INTRODUCED IN 0.9.0
 - Open Rares to see XP-confirmed rare and rare-elite kills, zone, date/time,
   and each character that independently received positive kill XP.
 - Each character's client confirms the named kill-XP event against a rare

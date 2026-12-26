@@ -704,6 +704,7 @@ local function recv(kind,p,sender)
       end
       local peer=presence[sk]
       peer.version=type(p.version)=="string" and p.version or nil
+      if p.revision==g.revision and PL.ObservePeerVersion then PL.ObservePeerVersion(peer.version) end
       if peer.revision~=p.revision then clearTarget(sender); peer.revision=p.revision; poll=30 end
       if p.hello==true or fresh then emit(sender,"P",{id=g.id,revision=g.revision,dungeon=PL.IsDungeon(),hello=false,version=PL.VERSION},true) end
       if owner(g) then rosterPush(g,sender) end

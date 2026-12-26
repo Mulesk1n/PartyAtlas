@@ -179,7 +179,7 @@ local function newClient(name,money,db)
     return true
   end
   env.PartyLedgerDB=clone(db)
-  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","RareKills.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","RareKills.lua","AuctionSales.lua","ReleaseNotes.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
     assert(loadfile(root..f,"t",env))()
   end
   env.fire=function(event,...)
@@ -228,6 +228,12 @@ local function pump(seconds)
   end
 end
 a.fire("PLAYER_LOGIN"); b.fire("PLAYER_LOGIN"); a.fire("PLAYER_ENTERING_WORLD",true,false); b.fire("PLAYER_ENTERING_WORLD",true,false)
+assert(a.PartyAtlasReleaseNotes:IsShown() and b.PartyAtlasReleaseNotes:IsShown(),"new version notes shown")
+assert(a.PartyLedgerDB.releaseNotesSeen==nil,"not acknowledged before OK")
+a.PartyAtlasReleaseNotesOK.scripts.OnClick(); b.PartyAtlasReleaseNotesOK.scripts.OnClick()
+assert(not a.PartyAtlasReleaseNotes:IsShown() and a.PartyLedgerDB.releaseNotesSeen==a.PartyLedger.VERSION,"OK acknowledges exact version")
+a.fire("PLAYER_ENTERING_WORLD",true,false)
+assert(not a.PartyAtlasReleaseNotes:IsShown(),"notes stay dismissed for the session")
 pump(70)
 assert(a.PartyLedgerDB.group.id=="group-1" and b.PartyLedgerDB.group.revision==4,"existing group preserved")
 assert(#a.chat==0 and #b.chat==0,"silent startup")
@@ -645,3 +651,76 @@ assert(shared and #shared.players==2 and shared.players[1].xp==420 and shared.pl
 assert(clickLabel(a,"Rares"),"Rare log page opens"); pump(1)
 print("PASS: XP-confirmed rare kills, zero-XP and non-rare exclusion, duplicate suppression, XP-before-death, secret guards, multi-client sync and merged UI.")
 print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance, sidebar consolidation and persistent bounded window resizing; opt-in secret summon spell events, target retention, 50 unique jokes, and failure/duplicate suppression.")
+
+-- Auction data must come from positive completed seller invoices, not wallet changes.
+local function mailbox(client,mail)
+  client.mail=mail
+  client.GetInboxNumItems=function() return #client.mail,#client.mail end
+  client.GetInboxHeaderInfo=function(i)
+    local m=client.mail[i]; return nil,nil,"Auction House","Subject",m.money,0,(m.expires-client.GetServerTime())/86400,0
+  end
+  client.GetInboxInvoiceInfo=function(i)
+    local m=client.mail[i]
+    return m.kind,m.item,"Private buyer",0,0,0,0,0,0,0,m.quantity
+  end
+end
+local expiration=a.GetServerTime()+29*86400
+local paid={kind="seller",item="Dreamfoil",money=223344,quantity=20,expires=expiration}
+mailbox(a,{paid,clone(paid),{kind="seller_temp_invoice",item="Pending",money=50000,expires=expiration},
+  {kind="buyer",item="Purchase",money=50000,expires=expiration},
+  {item="Ordinary mail",money=50000,expires=expiration},
+  {kind="seller",item="Expired auction",money=0,expires=expiration}})
+a.fire("MAIL_INBOX_UPDATE")
+assert(#a.PartyLedger.AuctionSalesSnapshot().records==0,"no mailbox scan while closed")
+a.fire("MAIL_SHOW"); a.fire("MAIL_INBOX_UPDATE")
+local sales=a.PartyLedger.AuctionSalesSnapshot().records
+assert(#sales==2 and sales[1].payout==223344 and sales[1].quantity==20,"identical genuine seller invoices counted separately and exact quantity")
+assert(not a.PartyLedger.Encode(a.PartyLedger.AuctionSalesSnapshot()):find("Private buyer",1,true),"no buyer identity retained")
+table.remove(a.mail,1); a.fire("MAIL_INBOX_UPDATE"); a.fire("MAIL_CLOSED")
+a.PartyLedgerAuctionSales=clone(a.PartyLedgerAuctionSales)
+a.fire("MAIL_SHOW"); a.fire("MAIL_INBOX_UPDATE")
+assert(#a.PartyLedger.AuctionSalesSnapshot().records==2,"reordered inbox and retained seen cache deduplicate")
+table.insert(a.mail,{kind="seller",item="Silk Cloth",money=10101,expires=expiration})
+a.fire("MAIL_INBOX_UPDATE"); a.fire("MAIL_CLOSED")
+assert(#a.PartyLedger.AuctionSalesSnapshot().records==3,"new invoice logged without inventing an unavailable quantity")
+local g=a.PartyLedgerDB.group
+a.PartyLedgerDB.group={id="different",roster=g.roster,main=g.main}
+assert(#a.PartyLedger.AuctionSalesSnapshot().records==0,"previous group's data isolated")
+a.fire("MAIL_SHOW"); a.fire("MAIL_CLOSED")
+assert(#a.PartyLedger.AuctionSalesSnapshot().records==0,"old invoices not copied into a new group")
+a.PartyLedgerDB.group=g
+mailbox(b,{{kind="seller",item="Arcanite Bar",money=300000,quantity=1,expires=expiration}})
+b.fire("MAIL_SHOW"); b.fire("MAIL_CLOSED")
+a.PartyLedger.Request(true); b.PartyLedger.Request(true); pump(100)
+local entries={}
+for _,d in pairs(b.PartyLedgerDB.members) do entries[#entries+1]={d=d} end
+local sr,st=b.PartyLedger.AuctionSalesLog(entries,0,b.GetServerTime())
+assert(#sr==4 and st[1].d.name=="Owner Example" and st[1].payout==456789 and st[2].payout==300000,"peer sales sync and exact per-character totals")
+assert(#b.PartyLedger.AuctionSalesLog(entries,b.GetServerTime()+1,b.GetServerTime()+100)==0,"period filter")
+assert(clickLabel(a,"Finances"),"finance page with synced AH sales"); pump(1)
+-- Version notices must originate from the active, authorized group's heartbeat.
+assert(not a.PartyLedger.NewerVersion(),"same version does not warn")
+local function spoof(sender,v,revision,group)
+  local data=a.PartyLedger.Encode({id=group,version=v,revision=revision,hello=false})
+  a.fire("CHAT_MSG_ADDON","PartyAtlas070","P|9876-"..revision.."|1|1|"..data,"WHISPER",sender)
+end
+spoof("Stranger Example","99.99.99",g.revision,g.id)
+spoof("Member Example","99.99.99",g.revision+1,g.id)
+assert(not a.PartyLedger.NewerVersion(),"nonmembers and different roster revisions cannot set update warning")
+-- Heartbeat wire prefix is the same for all releases; let the simulated
+-- peer advertise its own newer version through its normal sync timer.
+b.PartyLedger.VERSION="0.9.2"
+b.fire("FRIENDLIST_UPDATE"); pump(70)
+assert(a.PartyLedger.NewerVersion()=="0.9.2","newer version received via normal authorized heartbeat")
+a.PartyLedger.ObservePeerVersion("0.9.10")
+a.PartyLedger.ObservePeerVersion("0.9.3")
+a.PartyLedger.ObservePeerVersion("nonsense")
+assert(a.PartyLedger.NewerVersion()=="0.9.10","semantic comparison and sticky warning")
+local savedVersion=a.PartyLedgerDB.releaseVersionSeen[g.id]
+assert(savedVersion=="0.9.10","newer version persists in saved variables")
+a.PartyLedger.VERSION="0.9.10"
+assert(not a.PartyLedger.NewerVersion(),"warning cleared after update")
+local reopened=newClient("Patch Tester",10000,{nameIdentityVersion=2,releaseNotesSeen="0.9.1"})
+reopened.fire("PLAYER_LOGIN")
+assert(not reopened.PartyAtlasReleaseNotes,"acknowledged notes not created after relog")
+print("PASS: completed AH payouts including same-item duplicate invoices, exact totals, no buyer data, reordering/dedupe, group isolation, date range, multi-client sync and version heartbeat/acknowledgement.")

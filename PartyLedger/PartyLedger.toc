@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: PartyAtlas
 ## Notes: In-game party dashboard with private adventuring groups.
-## Version: 0.9.0
+## Version: 0.9.1
 ## SavedVariables: PartyLedgerDB
-## SavedVariablesPerCharacter: PartyLedgerSnapshot, PartyLedgerRecentLoot, PartyLedgerRecipes, PartyLedgerRecipeVersion, PartyLedgerSessionLoot, PartyLedgerSessionStart, PartyLedgerSessionLastSeen, PartyLedgerQuestHistory, PartyLedgerQuestNames, PartyLedgerQuestDetails, PartyLedgerSessionStats, PartyLedgerFinance, PartyLedgerRareKills
+## SavedVariablesPerCharacter: PartyLedgerSnapshot, PartyLedgerRecentLoot, PartyLedgerRecipes, PartyLedgerRecipeVersion, PartyLedgerSessionLoot, PartyLedgerSessionStart, PartyLedgerSessionLastSeen, PartyLedgerQuestHistory, PartyLedgerQuestNames, PartyLedgerQuestDetails, PartyLedgerSessionStats, PartyLedgerFinance, PartyLedgerRareKills, PartyLedgerAuctionSales
 ## OptionalDeps: Auctionator, Questie
 Codec.lua
 Finance.lua
@@ -12,6 +12,8 @@ Feedback.lua
 PartyLedger.lua
 Sync.lua
 RareKills.lua
+AuctionSales.lua
+ReleaseNotes.lua
 SecretSummon.lua
 Models.lua
 Minimap.lua

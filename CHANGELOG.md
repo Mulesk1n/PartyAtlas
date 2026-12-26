@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.1
+- The secret button now has no explanatory text in Settings. Its existing opt-in toggle is unchanged.
+- Finances shows confirmed AH payout mail by seller, sold item, optional quantity, first-seen time and payout, with period totals and paginated sales. Up to 100 recent records per character per private group are retained. The addon only reads the mailbox; pending, ordinary, buyer and zero-money mail are excluded.
+- Display a sticky newer-version notice and minimap indicator after a current group member advertises a newer release. Show a short, humorous one-time release notes window on the next login after updating; OK acknowledges the version. No direct web access or automatic installation in-game.
+
 ## v0.9.0
 - Add the Rares tab: log only independently confirmed positive kill XP for a verified rare or rare elite; combine the same rare death across synced characters and show each recipient's XP, zone and time.
 - Keep up to 100 recent XP-confirmed rare kills per character per group; synchronize via existing private snapshots, respecting offline, combat and dungeon rules. No restricted combat-log access or proximity-based credit.

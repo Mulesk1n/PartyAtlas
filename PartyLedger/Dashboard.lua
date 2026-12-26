@@ -1298,6 +1298,7 @@ local function listPage(entries)
 end
 -- Finances: a dark exchange board over the same observed wallet history.
 local financeDays=7
+local financeSalePage=1
 local financeFit=true
 local financeHidden,financePaletteByKey={},{}
 local financePalette={{.76,.61,1},{1,.75,.43},{.33,.82,1},{.45,.91,.55},{1,.52,.61},{1,.88,.40},{.42,.84,.76},{.93,.62,.96},{.79,.88,.50},{.72,.75,.98}}
@@ -1562,7 +1563,7 @@ local function financePage(entries)
   label(panel,14,compact and 33 or 37,315,16,"WALLET BALANCES  /  GOLD",10,colors.dim)
   local rangeX=compact and 13 or CW-486
   for i,days in ipairs({1,7,14,30,0}) do
-    local d=days; local b=action(panel,rangeX+(i-1)*74,rangeY,70,25,d==0 and "All time" or d==1 and "24 hours" or d.." days",function() financeDays=d; dirty=true; render() end)
+    local d=days; local b=action(panel,rangeX+(i-1)*74,rangeY,70,25,d==0 and "All time" or d==1 and "24 hours" or d.." days",function() financeDays=d; financeSalePage=1; dirty=true; render() end)
     if financeDays==d then fill(b,{.29,.23,.12,1}); edge(b,colors.gold); b.label:SetTextColor(rgba(colors.gold)) else edge(b,market.border) end
   end
   local fit=action(panel,CW-106,rangeY,93,25,financeFit and "Fit data: ON" or "Fit data: OFF",function() financeFit=not financeFit; dirty=true; render() end)
@@ -1640,6 +1641,48 @@ local function financePage(entries)
   if #rows==0 then label(rail,10,47,railW-20,27,"No wallets yet",11,colors.dim) end
   label(panel,14,captionY,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
   local y=panelY+panelH+12
+  local sales,sellers=PL.AuctionSalesLog(members(true),financeDays==0 and 0 or from,now)
+  label(canvas,0,y,CW,27,"Auction House Sales",18,colors.gold); y=y+30
+  y=y+wrapped(canvas,4,y,CW-8,"Confirmed AH payout mail • includes returned deposit, after AH fees • may not be collected yet. Last 100 sales per character; selected period uses first seen time.",11,colors.muted)+8
+  local sellerW=math.max(170,CW*.48)
+  for i,r in ipairs(sellers) do
+    local p=rect(canvas,0,y,CW,27,i%2==1 and market.row or market.rowAlt)
+    label(p,8,0,sellerW-16,27,displayName(r.d),12,ccolor(r.d))
+    label(p,sellerW,0,CW-sellerW-125,27,r.known and (r.count.." sales recorded") or "Awaiting sync",11,colors.dim)
+    label(p,CW-124,0,116,27,r.known and coins(r.payout,10) or "—",12,colors.gold,"RIGHT")
+    y=y+29
+  end
+  local nameW=math.max(135,CW*.25)
+  local timeW=110
+  local payoutW=130
+  local itemW=CW-nameW-timeW-payoutW
+  local h=rect(canvas,0,y+5,CW,25,market.card); edge(h,market.border)
+  label(h,8,0,nameW-12,25,"Seller",11,colors.muted)
+  label(h,nameW+3,0,itemW-6,25,"Item sold",11,colors.muted)
+  label(h,nameW+itemW,0,timeW,25,"First seen",11,colors.muted)
+  label(h,CW-payoutW,0,payoutW-8,25,"AH payout",11,colors.muted,"RIGHT"); y=y+32
+  local pageSize=15
+  local pages=math.max(1,math.ceil(#sales/pageSize))
+  financeSalePage=math.max(1,math.min(pages,financeSalePage))
+  local first=(financeSalePage-1)*pageSize+1
+  local last=math.min(#sales,financeSalePage*pageSize)
+  for i=first,last do
+    local sale=sales[i]; local r=sale.record
+    local p=rect(canvas,0,y,CW,28,i%2==1 and market.row or market.rowAlt)
+    label(p,8,0,nameW-12,28,displayName(sale.d),12,ccolor(sale.d))
+    label(p,nameW+3,0,itemW-6,28,(r.quantity and (r.quantity.."x ") or "")..text(r.item,150),12,colors.white)
+    label(p,nameW+itemW,0,timeW,28,graphStamp(r.at),10,colors.dim)
+    label(p,CW-payoutW,0,payoutW-8,28,coins(r.payout,10),12,market.up,"RIGHT"); y=y+30
+  end
+  if #sales==0 then
+    y=y+wrapped(canvas,4,y,CW-8,"No sales seen in this period. Open your mailbox to record completed auction payouts; group members need the updated addon.",12,colors.dim)+12
+  elseif pages>1 then
+    label(canvas,4,y,CW-220,26,"Showing "..first.."–"..last.." of "..#sales.." recorded sales",11,colors.dim)
+    if financeSalePage>1 then action(canvas,CW-210,y,100,25,"Previous",function() financeSalePage=financeSalePage-1; render() end) end
+    if financeSalePage<pages then action(canvas,CW-104,y,100,25,"Next",function() financeSalePage=financeSalePage+1; render() end) end
+    y=y+30
+  end
+  y=y+18
   label(canvas,0,y,math.min(340,CW-360),27,"Market ledger",18,colors.gold)
   local repair=PL.FinanceRepairCandidate()
   if repair then
@@ -1811,6 +1854,7 @@ local function settingsExtras(y)
   label(canvas,0,y,CW,24,"Last send: "..text(d.lastSend,110),13,colors.muted); y=y+27
   label(canvas,0,y,CW,24,"Received: "..tostring(d.rx or 0).."  •  Last message: "..text(d.lastReceive,100),13,colors.muted); y=y+32
   label(canvas,0,y,CW,24,"Chat filter: "..text(d.chatFilter or "Pending").." • Normal notices stay inside PartyAtlas",12,colors.muted); y=y+28
+  if PL.UpdateNotice() then y=y+wrapped(canvas,0,y,CW,PL.UpdateNotice(),13,colors.gold)+6 end
   if PL.NoticeText() then y=y+wrapped(canvas,0,y,CW,text(PL.NoticeText(),500),12,colors.gold)+6 end
   if PL.MinimapDiagnostic then y=y+wrapped(canvas,0,y,CW,text(PL.MinimapDiagnostic,1200),12,colors.muted)+6 end
   label(canvas,0,y,CW,30,"Minimap addon manager",21,colors.gold); y=y+38
@@ -1818,7 +1862,6 @@ local function settingsExtras(y)
   label(canvas,255,y,CW-255,32,"Right-click PartyAtlas minimap button to open collected addons.",13,colors.muted); y=y+44
   action(canvas,0,y,150,26,"Rescan buttons",function() PL.SetMinimapCollector(db.minimapCollector == true) end); y=y+32
   label(canvas,0,y,CW,24,"Experimental: compatible addon buttons only; changes deferred during combat.",12,colors.muted); y=y+36
-  y=y+wrapped(canvas,0,y,CW,"Optional warlock banter: automatically announces your successful Ritual of Summoning casts in your current party/raid. Use your normal spell; no macro needed.",12,colors.muted)+8
   local enabled=PL.SecretSummonEnabled()
   local secret=action(canvas,0,y,200,32,"Zaks Secret Button",function() PL.SetSecretSummon(not PL.SecretSummonEnabled()); render() end)
   if enabled then fill(secret,{.22,.31,.15,1}) end
@@ -1882,7 +1925,9 @@ render=function()
   wipe()
   local entries=members()
   heading:SetText(view=="Character" and "Character details" or view=="Overview" and "Party overview" or view)
-  info:SetText(PL.NoticeText() and text(PL.NoticeText(),105) or (PL.SyncStatus().." • cached when offline"))
+  local update=PL.UpdateNotice()
+  info:SetText((update and ("Update available: v"..PL.NewerVersion())) or (PL.NoticeText() and text(PL.NoticeText(),105) or (PL.SyncStatus().." • cached when offline")))
+  info:SetTextColor(rgba(update and colors.gold or colors.muted))
   for name,b in pairs(nav) do local active=name==view or (view=="Feedback" and name=="Settings"); fill(b,active and {.32,.24,.12,1} or colors.dark); edge(b,active and colors.gold or colors.border); b.pltext:SetTextColor(rgba(active and colors.gold or colors.white)); b.plskin:SetVertexColor(active and 1 or .38,active and .82 or .32,active and .55 or .26,active and 1 or .42) end
   for i,b in ipairs(sidebarMembers) do
     local entry=entries[i]
@@ -1963,7 +2008,7 @@ function PL.ShowInvitation(id)
   invitePopup:Show()
 end
 function PL.OnInvite(id) if not invitePopup or not invitePopup:IsShown() then PL.ShowInvitation(id) end end
-function PL.OnData() dirty=true end
+function PL.OnData() dirty=true; if PL.UpdateIndicator then PL.UpdateIndicator() end end
 local timer=CreateFrame("Frame")
 for _,event in ipairs({"GROUP_ROSTER_UPDATE","PARTY_MEMBERS_CHANGED","RAID_ROSTER_UPDATE","PLAYER_TARGET_CHANGED","PLAYER_FOCUS_CHANGED","UNIT_MODEL_CHANGED","UNIT_PORTRAIT_UPDATE","UNIT_CONNECTION","UNIT_NAME_UPDATE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(timer.RegisterEvent,timer,event) end
 timer:SetScript("OnEvent",function(_,event)
@@ -2047,7 +2092,11 @@ if Minimap then
   m:SetScript("OnDragStop",function(self) self:SetScript("OnUpdate",nil) end)
   m:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
   m:SetScript("OnClick",open)
-  m:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_LEFT"); GameTooltip:AddLine("PartyAtlas"); GameTooltip:AddLine("Click to open the party dashboard.",1,1,1); GameTooltip:Show() end)
+  local badge=m:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+  badge:SetPoint("TOPRIGHT",m,"TOPRIGHT",1,3); badge:SetText("!"); badge:SetTextColor(1,.75,.12)
+  function PL.UpdateIndicator() if PL.NewerVersion() then badge:Show() else badge:Hide() end end
+  PL.UpdateIndicator()
+  m:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_LEFT"); GameTooltip:AddLine("PartyAtlas"); GameTooltip:AddLine("Click to open the party dashboard.",1,1,1); local update=PL.UpdateNotice(); if update then GameTooltip:AddLine(update,1,.75,.15,true) end; GameTooltip:Show() end)
   m:SetScript("OnLeave",function() GameTooltip:Hide() end)
   PL.AttachMinimapCollector(m)
 end
