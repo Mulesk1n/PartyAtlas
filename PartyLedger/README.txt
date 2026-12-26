@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.8 — Native window resizing
+PARTYATLAS 0.8.9 — Zaks Secret Button
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,20 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.8
+NEW IN 0.8.9
+- Settings (scroll to bottom): Zaks Secret Button is OFF by default.
+- Toggle ON, then use your existing Ritual of Summoning spell normally.
+  No macro or new action-bar button is necessary. Successful ritual casts
+  trigger one joke in your actual party or raid chat. Interrupted or failed
+  casts, unrelated spells and other players' casts are ignored.
+- The 50-message deck is shuffled; messages do not repeat until the deck is
+  exhausted in the current session. A brief chat guard suppresses duplicates.
+  The announcement refers to starting the ritual, not confirmation that the
+  recipient accepted the later summoning invitation.
+- OFF restores normal silent spell use. This preference is local; no group
+  sync, macro or action-bar changes. Only use among friends who enjoy it.
+
+CHANGES INTRODUCED IN 0.8.8
 - Resize from any of the four edges or four corners. Width and height
   change independently without scaling the game fonts and icons.
 - Content reflows at narrow and wide sizes, including the roster, character

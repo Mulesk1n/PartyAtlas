@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.9
+- Add the opt-in Zaks Secret Button at the bottom of Settings. Your normal successful Ritual of Summoning casts automatically trigger one of 50 shuffled party/raid announcements; no macro needed.
+- Match the local player's ritual cast GUID and group target; ignore failed, interrupted, unrelated and duplicate cast events. No changes to sync, macros or group data.
+
 ## v0.8.8
 - Replace proportional scaling with real, native-sized window resizing: fixed font/icon scale, independently adjustable width and height, all eight edges/corners, screen bounds and minimum readable dimensions.
 - Make roster columns, character details, professions, quest panels, finance chart/market watch/ledger and ticker adapt to window width; keep sidebar members accessible by scrolling.

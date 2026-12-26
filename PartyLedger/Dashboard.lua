@@ -1791,6 +1791,11 @@ local function settingsExtras(y)
   label(canvas,255,y,CW-255,32,"Right-click PartyAtlas minimap button to open collected addons.",13,colors.muted); y=y+44
   action(canvas,0,y,150,26,"Rescan buttons",function() PL.SetMinimapCollector(db.minimapCollector == true) end); y=y+32
   label(canvas,0,y,CW,24,"Experimental: compatible addon buttons only; changes deferred during combat.",12,colors.muted); y=y+36
+  y=y+wrapped(canvas,0,y,CW,"Optional warlock banter: automatically announces your successful Ritual of Summoning casts in your current party/raid. Use your normal spell; no macro needed.",12,colors.muted)+8
+  local enabled=PL.SecretSummonEnabled()
+  local secret=action(canvas,0,y,200,32,"Zaks Secret Button",function() PL.SetSecretSummon(not PL.SecretSummonEnabled()); render() end)
+  if enabled then fill(secret,{.22,.31,.15,1}) end
+  label(canvas,212,y,CW-212,32,enabled and "ON" or "OFF",13,enabled and colors.green or colors.muted); y=y+42
   return y+20
 end
 local function settingsPage()

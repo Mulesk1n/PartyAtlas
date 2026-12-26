@@ -175,7 +175,7 @@ local function newClient(name,money,db)
     return true
   end
   env.PartyLedgerDB=clone(db)
-  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
     assert(loadfile(root..f,"t",env))()
   end
   env.fire=function(event,...)
@@ -399,6 +399,59 @@ chart.mouseOver=false; chart.scripts.OnLeave()
 assert(not a.GameTooltip:IsShown(),"chart hover clears on leave")
 assert(clickLabel(a,"Settings"),"settings nav")
 assert(not a.PartyAtlasMarketTicker:IsVisible(),"ticker hidden outside exchange")
+-- Secret summon: normal spell events, no macro or action-bar changes.
+local S=a.PartyLedger
+local messages={}
+a.SendChatMessage=function(m,c) messages[#messages+1]={m=m,c=c}; return true end
+a.units.target={name="Test Friend",guid="test-friend"}
+a.UnitInParty=function(u) return u=="target" end
+a.IsInGroup=function() return true end
+a.IsInRaid=function() return false end
+local function ritual(id, event)
+  a.fire("UNIT_SPELLCAST_SENT","player","Test Friend",id,698)
+  a.fire(event or "UNIT_SPELLCAST_SUCCEEDED","player",id,698)
+end
+assert(not S.SecretSummonEnabled(),"secret button defaults off")
+ritual("disabled"); assert(#messages==0,"disabled spell is silent")
+assert(clickLabel(a,"Zaks Secret Button") and S.SecretSummonEnabled(),"UI enables secret button")
+assert(not b.PartyLedger.SecretSummonEnabled(),"toggle is local")
+ritual("failed","UNIT_SPELLCAST_FAILED")
+ritual("interrupted","UNIT_SPELLCAST_INTERRUPTED")
+a.fire("UNIT_SPELLCAST_SUCCEEDED","player","interrupted",698)
+a.fire("UNIT_SPELLCAST_SENT","player","Test Friend","other",686)
+a.fire("UNIT_SPELLCAST_SUCCEEDED","player","other",686)
+a.fire("UNIT_SPELLCAST_SENT","party1","Test Friend","friend",698)
+a.fire("UNIT_SPELLCAST_SUCCEEDED","party1","friend",698)
+assert(#messages==0,"failed, unrelated, nonlocal and interrupted casts ignored")
+local seen={}
+for i=1,50 do
+  clock=clock+2; ritual("cast-"..i)
+  local msg=messages[i]
+  assert(msg and msg.c=="PARTY" and msg.m:find("Summoning Test Friend.",1,true)==1,"group announcement")
+  assert(not seen[msg.m],"50 unique messages before shuffle")
+  assert(#msg.m<255,"message within WoW chat limit")
+  seen[msg.m]=true
+end
+a.fire("UNIT_SPELLCAST_SUCCEEDED","player","cast-50",698)
+assert(#messages==50,"duplicate success ignored")
+clock=clock+2
+a.fire("UNIT_SPELLCAST_SENT","player","Test Friend","change-target",698)
+a.units.target={name="Other Friend",guid="different"}
+a.fire("UNIT_SPELLCAST_SUCCEEDED","player","change-target",698)
+assert(#messages==51 and messages[51].m~=messages[50].m and messages[51].m:find("Summoning Test Friend.",1,true)==1,"reshuffle and original ritual target retained")
+a.units.target={name="Test Friend",guid="test-friend"}
+a.UnitInParty=function() return false end; a.UnitInRaid=function() return nil end
+clock=clock+2; ritual("nonmember")
+assert(#messages==51,"no announcement to non-group target")
+a.UnitInRaid=function() return 1 end; a.IsInRaid=function() return true end
+ritual("raid")
+assert(#messages==52 and messages[52].c=="RAID","raid routing")
+a.fire("UNIT_SPELLCAST_SENT","player","Test Friend","toggle-midcast",698)
+assert(clickLabel(a,"Zaks Secret Button") and not S.SecretSummonEnabled(),"UI disables secret button")
+clock=clock+2; a.fire("UNIT_SPELLCAST_SUCCEEDED","player","toggle-midcast",698)
+ritual("disabled2")
+assert(#messages==52,"toggle off clears pending ritual and silences subsequent casts")
+a.units.target=nil; a.UnitInParty=nil; a.UnitInRaid=nil; a.IsInRaid=nil; a.IsInGroup=nil; a.SendChatMessage=nil
 assert(clickLabel(a,"Submit bug / suggestion"),"feedback page")
 local editor=a.PartyAtlasFeedbackEditBox
 assert(editor and editor.mouse and editor:HasFocus() and editor:IsVisible(),"feedback editor opens with keyboard focus")
@@ -530,4 +583,4 @@ assert(cf.seq>oldRecord.seq and b.PartyLedger.StoreFinance("Wallet Tester",cf),"
 assert(b.PartyLedgerDB.financeHistory["wallet tester"].points[#cf.points][4]==990,"peer correction cumulative totals")
 assert(not c.PartyLedger.FinanceRepairCandidate(),"no automatic or duplicate repair")
 clients["wallet tester"]=nil
-print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance, sidebar consolidation and persistent bounded window resizing.")
+print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance, sidebar consolidation and persistent bounded window resizing; opt-in secret summon spell events, target retention, 50 unique jokes, and failure/duplicate suppression.")
