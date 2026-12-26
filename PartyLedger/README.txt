@@ -1,4 +1,4 @@
-PARTYATLAS 0.8.9 — Zaks Secret Button
+PARTYATLAS 0.9.0 — Rare kill log
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,20 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.8.9
+NEW IN 0.9.0
+- Open Rares to see XP-confirmed rare and rare-elite kills, zone, date/time,
+  and each character that independently received positive kill XP.
+- Each character's client confirms the named kill-XP event against a rare
+  observed by the game and a matching death. No credit for merely seeing a
+  rare, looting it, being in the party, tagging without XP, or max-level kills.
+- Shared kills are merged by creature instance GUID and death time. The latest
+  100 records per character per private group are retained; the page displays
+  the most recent 60 distinct kills. Records from other groups stay local.
+- This intentionally favors confirmed credit over completeness. Restricted or
+  unavailable identity data, unknown rare classification, or missing death/XP
+  events can cause a real kill to be omitted. Existing private sync rules apply.
+
+CHANGES INTRODUCED IN 0.8.9
 - Settings (scroll to bottom): Zaks Secret Button is OFF by default.
 - Toggle ON, then use your existing Ritual of Summoning spell normally.
   No macro or new action-bar button is necessary. Successful ritual casts

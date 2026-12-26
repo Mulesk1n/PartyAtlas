@@ -273,20 +273,20 @@ local function switch(v,k)
   if v=="Feedback" and not same and feedbackEdit and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
 end
 local nav={}
-local navIcons={"INV_Misc_Map_01","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","INV_Misc_Gear_01"}
-for i,v in ipairs({"Overview","Professions","Quest log","Finances","Settings"}) do
+local navIcons={"INV_Misc_Map_01","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","Ability_Hunter_MarkedForDeath","INV_Misc_Gear_01"}
+for i,v in ipairs({"Overview","Professions","Quest log","Finances","Rares","Settings"}) do
   local name=v
   nav[v]=button(side,10,78+(i-1)*37,150,33,name,function() switch(name) end,colors.dark)
   local b=nav[v]; local ico=b:CreateTexture(nil,"OVERLAY"); ico:SetTexture("Interface\\Icons\\"..navIcons[i]); position(ico,b,9,7,19,19)
   b.pltext:ClearAllPoints(); position(b.pltext,b,34,0,110,33); b.pltext:SetJustifyH("LEFT")
 end
-local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,266,142,22); rosterTitle:SetText("PARTY MEMBERS")
+local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,303,142,22); rosterTitle:SetText("PARTY MEMBERS")
 local rosterScroll=CreateFrame("ScrollFrame","PartyAtlasRosterScroll",side)
-position(rosterScroll,side,10,291,143,300)
+position(rosterScroll,side,10,328,143,300)
 local rosterCanvas=CreateFrame("Frame",nil,rosterScroll)
 rosterCanvas:SetSize(143,1); rosterScroll:SetScrollChild(rosterCanvas)
 local rosterSlider=CreateFrame("Slider",nil,side,"UIPanelScrollBarTemplate")
-position(rosterSlider,side,153,291,12,300); rosterSlider:SetMinMaxValues(0,0); rosterSlider:SetValue(0)
+position(rosterSlider,side,153,328,12,300); rosterSlider:SetMinMaxValues(0,0); rosterSlider:SetValue(0)
 rosterSlider:SetValueStep(1); rosterSlider:Hide()
 rosterSlider:SetScript("OnValueChanged",function(_,v) rosterScroll:SetVerticalScroll(v) end)
 rosterScroll:SetScript("OnVerticalScroll",function(_,v) if math.abs(rosterSlider:GetValue()-v)>1 then rosterSlider:SetValue(v) end end)
@@ -388,8 +388,8 @@ layoutChrome=function()
   position(header,root,170,2,W-172,barH)
   position(footer,side,14,H-48,145,36)
   position(partyButton,side,10,H-90,150,32)
-  local rosterH=math.max(20,H-390)
-  position(rosterScroll,side,10,291,143,rosterH); position(rosterSlider,side,153,291,12,rosterH)
+  local rosterH=math.max(20,H-427)
+  position(rosterScroll,side,10,328,143,rosterH); position(rosterSlider,side,153,328,12,rosterH)
   local hw=W-172
   position(close,header,hw-36,9,34,34)
   if compact then
@@ -1775,6 +1775,33 @@ local function feedbackPage()
   return y+12
 end
 
+local function raresPage()
+  local rows=PL.RareLog(members(true))
+  local y=0
+  label(canvas,0,y,CW,30,"Rare kill log",21,colors.gold); y=y+38
+  y=y+wrapped(canvas,0,y,CW,"Each credited character earned XP for that rare. The same kill is combined across synced members. No XP means no credit.",13,colors.muted)+10
+  if #rows==0 then
+    label(canvas,0,y,CW,34,"No XP-confirmed rare kills recorded yet.",15,colors.dim)
+    return y+48
+  end
+  local count=math.min(60,#rows)
+  label(canvas,0,y,CW,26,tostring(#rows).." recorded rare kills  •  Showing newest "..count,13,colors.white); y=y+34
+  for i=1,count do
+    local row=rows[i]
+    local h=64+#row.players*26
+    local card=rect(canvas,0,y,CW,h,colors.card); edge(card,colors.border)
+    label(card,12,4,CW-220,28,text(row.name,100),17,colors.gold)
+    label(card,CW-202,4,190,28,graphStamp(row.at),12,colors.muted,"RIGHT")
+    label(card,12,31,CW-24,24,text(row.zone,100).."  •  "..(row.rarity=="rareelite" and "Rare elite" or "Rare"),12,colors.muted)
+    for j,member in ipairs(row.players) do
+      local yy=58+(j-1)*26
+      label(card,12,yy,CW-205,23,displayName({name=member.name}),14,colors.white)
+      label(card,CW-190,yy,178,23,"+"..tostring(member.xp).." XP",13,colors.green,"RIGHT")
+    end
+    y=y+h+8
+  end
+  return y
+end
 local function settingsExtras(y)
   local db=PL.Init(); local d=PL.CommDiagnostics()
   y=y+22
@@ -1875,6 +1902,7 @@ render=function()
   if view=="Settings" then height=settingsPage()
   elseif view=="Feedback" then height=feedbackPage()
   elseif view=="Finances" then height=financePage(entries)
+  elseif view=="Rares" then height=raresPage()
   elseif view=="Alts" then
     local main
     for _,e in ipairs(entries) do if e.key==selection then main=e end end

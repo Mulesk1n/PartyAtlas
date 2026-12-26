@@ -1,7 +1,7 @@
 -- Bounded JSON reader. No execution of imported data.
 PartyLedger = {}
 local PL=PartyLedger
-PL.VERSION="0.8.9"
+PL.VERSION="0.9.0"
 function PL.Notice(m)
   PL.LastNotice=tostring(m or "")
   PL.LastNoticeAt=PL.Clock()
@@ -117,7 +117,7 @@ function PL.Quote(v)
   return '"'..s..'"'
 end
 -- Only used for known record structures. Explicit array keys preserve empty arrays.
-local arrays={prof=true,gameQuests=true,equipment=true,recentLoot=true,tooltip=true,recipes=true,sessionLoot=true,objectives=true,reagents=true,choices=true}
+local arrays={records=true,prof=true,gameQuests=true,equipment=true,recentLoot=true,tooltip=true,recipes=true,sessionLoot=true,objectives=true,reagents=true,choices=true}
 function PL.Encode(v,key,depth)
   depth=depth or 0
   if depth>15 then return "null" end

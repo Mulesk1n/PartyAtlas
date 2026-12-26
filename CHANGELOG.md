@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.0
+- Add the Rares tab: log only independently confirmed positive kill XP for a verified rare or rare elite; combine the same rare death across synced characters and show each recipient's XP, zone and time.
+- Keep up to 100 recent XP-confirmed rare kills per character per group; synchronize via existing private snapshots, respecting offline, combat and dungeon rules. No restricted combat-log access or proximity-based credit.
+
 ## v0.8.9
 - Add the opt-in Zaks Secret Button at the bottom of Settings. Your normal successful Ritual of Summoning casts automatically trigger one of 50 shuffled party/raid announcements; no macro needed.
 - Match the local player's ritual cast GUID and group target; ignore failed, interrupted, unrelated and duplicate cast events. No changes to sync, macros or group data.

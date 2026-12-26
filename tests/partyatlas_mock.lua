@@ -142,6 +142,10 @@ local function newClient(name,money,db)
   env.units={}
   env.GetUnitName=function(unit) if unit=="player" then return name elseif env.units[unit] then return env.units[unit].name end end
   env.UnitName=env.GetUnitName; env.UnitFullName=env.GetUnitName
+  env.UnitClassification=function(unit) return env.units[unit] and env.units[unit].rank or "normal" end
+  env.UnitIsDead=function(unit) return env.units[unit] and env.units[unit].dead==true or false end
+  env.GetRealZoneText=function() return "Riverglades" end
+  env.COMBATLOG_XPGAIN_FIRSTPERSON_GROUP="%s dies, you gain %d experience. (+%d group bonus)"
   env.UnitGUID=function(unit) if unit=="player" then return name elseif env.units[unit] then return env.units[unit].guid end end
   env.UnitExists=function(unit) return unit=="player" or env.units[unit]~=nil end
   env.UnitIsPlayer=env.UnitExists
@@ -175,7 +179,7 @@ local function newClient(name,money,db)
     return true
   end
   env.PartyLedgerDB=clone(db)
-  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","RareKills.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
     assert(loadfile(root..f,"t",env))()
   end
   env.fire=function(event,...)
@@ -583,4 +587,61 @@ assert(cf.seq>oldRecord.seq and b.PartyLedger.StoreFinance("Wallet Tester",cf),"
 assert(b.PartyLedgerDB.financeHistory["wallet tester"].points[#cf.points][4]==990,"peer correction cumulative totals")
 assert(not c.PartyLedger.FinanceRepairCandidate(),"no automatic or duplicate repair")
 clients["wallet tester"]=nil
+-- Rare log: individual local kill-XP, not party presence or killing blow.
+local function spawn(client,id,name,rank)
+  local guid="Creature-0-1-2-3-456-"..id
+  client.units.target={name=name,guid=guid,rank=rank,dead=false}
+  client.fire("PLAYER_TARGET_CHANGED")
+  return guid
+end
+local function xp(client,amount,name)
+  client.fire("CHAT_MSG_COMBAT_XP_GAIN",name.." dies, you gain "..amount.." experience.")
+end
+local function log(client)
+  local entries={}
+  for _,d in pairs(client.PartyLedgerDB.members) do entries[#entries+1]={d=d} end
+  return client.PartyLedger.RareLog(entries)
+end
+local rare=spawn(a,"00000001","Scaldaron","rareelite")
+spawn(b,"00000001","Scaldaron","rareelite")
+a.fire("PARTY_KILL","Player-SomeoneElse",rare)
+b.fire("UNIT_DIED",rare)
+xp(a,625,"Scaldaron")
+assert(#a.PartyLedger.RareSnapshot().records==1,"XP recipient credited even without killing blow")
+assert(#b.PartyLedger.RareSnapshot().records==0,"death without XP yields no credit")
+xp(a,625,"Scaldaron"); a.fire("UNIT_DIED",rare)
+assert(#a.PartyLedger.RareSnapshot().records==1,"duplicate XP/death does not duplicate credit")
+b.fire("CHAT_MSG_COMBAT_XP_GAIN","Scaldaron dies, you gain 420 experience. (+45 group bonus)")
+assert(#b.PartyLedger.RareSnapshot().records==1 and b.PartyLedger.RareSnapshot().records[1].xp==420,"independent group XP credited")
+local noXP=spawn(a,"00000002","Uncredited rare","rare")
+a.fire("UNIT_DIED",noXP); xp(a,0,"Uncredited rare")
+a.fire("CHAT_MSG_COMBAT_XP_GAIN","You gain 600 experience.")
+assert(#a.PartyLedger.RareSnapshot().records==1,"zero and unnamed quest XP excluded")
+local normal=spawn(a,"00000003","Ordinary mob","normal")
+a.fire("PARTY_KILL","Player-Owner",normal); xp(a,100,"Ordinary mob")
+assert(#a.PartyLedger.RareSnapshot().records==1,"ordinary XP kill excluded")
+spawn(a,"00000004","Alive rare","rare"); xp(a,100,"Alive rare")
+assert(#a.PartyLedger.RareSnapshot().records==1,"XP alone without verified death excluded")
+local other=spawn(a,"00000005","Scaldaron","rareelite")
+xp(a,250,"Scaldaron"); a.fire("UNIT_DIED",other)
+assert(#a.PartyLedger.RareSnapshot().records==2,"XP before death handled; respawn distinct")
+local fallback=spawn(a,"00000006","Another rare","rare")
+a.units.target.dead=true; xp(a,199,"Another rare")
+assert(#a.PartyLedger.RareSnapshot().records==3,"observed alive-to-dead unit with XP fallback")
+a.issecretvalue=function(v) return v=="secret payload" end
+a.fire("CHAT_MSG_COMBAT_XP_GAIN","secret payload")
+a.fire("PARTY_KILL",nil,"secret payload")
+a.fire("NAME_PLATE_UNIT_ADDED","secret payload")
+a.issecretvalue=nil
+assert(#a.PartyLedger.RareSnapshot().records==3,"secret inputs ignored")
+a.units.target=nil; b.units.target=nil
+a.PartyLedger.Request(true); b.PartyLedger.Request(true); pump(100)
+assert(b.PartyLedgerDB.members["owner example"].rareKills,"rare records synced to peer")
+local rows=log(a)
+assert(#rows==3,"the same spawn merged, separate rare deaths distinct")
+local shared
+for _,row in ipairs(rows) do if row.guid==rare then shared=row end end
+assert(shared and #shared.players==2 and shared.players[1].xp==420 and shared.players[2].xp==625,"only XP recipients with exact individual amounts")
+assert(clickLabel(a,"Rares"),"Rare log page opens"); pump(1)
+print("PASS: XP-confirmed rare kills, zero-XP and non-rare exclusion, duplicate suppression, XP-before-death, secret guards, multi-client sync and merged UI.")
 print("PASS: v0.8.0 regression suite; GUID identity, false-return rejection, textured-template preview, async readiness and standing models, spell metadata, notification expiry/navigation, model roster event, feedback focus, multiline typing, draft persistence and UI delivery, cached market movers, missing history, market chart hover, continuous ticker arrows, pause/wrap, transient zero protection, confirmed history repair and peer acceptance, sidebar consolidation and persistent bounded window resizing; opt-in secret summon spell events, target retention, 50 unique jokes, and failure/duplicate suppression.")
