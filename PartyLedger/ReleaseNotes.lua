@@ -27,12 +27,17 @@ function PL.ObservePeerVersion(v)
 end
 function PL.UpdateNotice()
   local v=PL.NewerVersion()
-  if v then return "Update available: PartyAtlas v"..v.." - check WowUp and restart WoW." end
+  if v then return "Update available: PartyAtlas v"..v.." - check your addon manager and restart WoW." end
 end
 
 -- Maintain one entry for the current release. Acknowledgement is account-wide
 -- and saved only when the player presses OK, not when the frame is displayed.
 local notes={
+  ["0.9.2"]={
+    "The Department of Overly Important Windows received a complaint. PartyAtlas no longer insists on sitting in front of your bags.",
+    "Click the dashboard to bring it into focus like a normal window. Dragging and resizing work as before.",
+    "Missed the last update? AH sales, rare kills and version notices are still here.",
+  },
   ["0.9.1"]={
     "The secret button has learned to keep its mouth shut.",
     "The goblin accounting department now reports who sold what and how much gold the AH coughed up.",

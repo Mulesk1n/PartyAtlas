@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: PartyAtlas
 ## Notes: In-game party dashboard with private adventuring groups.
-## Version: 0.9.1
+## Version: 0.9.2
 ## SavedVariables: PartyLedgerDB
 ## SavedVariablesPerCharacter: PartyLedgerSnapshot, PartyLedgerRecentLoot, PartyLedgerRecipes, PartyLedgerRecipeVersion, PartyLedgerSessionLoot, PartyLedgerSessionStart, PartyLedgerSessionLastSeen, PartyLedgerQuestHistory, PartyLedgerQuestNames, PartyLedgerQuestDetails, PartyLedgerSessionStats, PartyLedgerFinance, PartyLedgerRareKills, PartyLedgerAuctionSales
 ## OptionalDeps: Auctionator, Questie

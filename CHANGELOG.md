@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.2
+- Let bags and other game windows share normal window focus with PartyAtlas. The dashboard uses the normal MEDIUM frame strata and native click/show raising rather than DIALOG. Its movable/resizable host no longer receives mouse input; actual modal dialogs retain their existing priority.
+- Keep group data, size preferences, all eight resize handles and prior finance/rare features unchanged. Updated the version notice to work for either addon manager.
+
 ## v0.9.1
 - The secret button now has no explanatory text in Settings. Its existing opt-in toggle is unchanged.
 - Finances shows confirmed AH payout mail by seller, sold item, optional quantity, first-seen time and payout, with period totals and paginated sales. Up to 100 recent records per character per private group are retained. The addon only reads the mailbox; pending, ordinary, buyer and zero-money mail are excluded.

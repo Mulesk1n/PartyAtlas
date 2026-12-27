@@ -24,6 +24,20 @@ local function newClient(name,money,db)
   function methods:SetParent(p) self.parent=p end
   function methods:GetFrameLevel() return self.level end
   function methods:SetFrameLevel(level) self.level=level end
+  function methods:SetFrameStrata(strata) self.strata=strata end
+  function methods:GetFrameStrata() return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM" end
+  function methods:SetToplevel(flag) self.topLevel=flag end
+  function methods:IsToplevel() return self.topLevel==true end
+  -- Model native click/show raising only within the same stratum.
+  local strataOrder={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
+  function methods:Raise()
+    env.raiseSerial=(env.raiseSerial or 0)+1; self.raiseOrder=env.raiseSerial
+  end
+  env.frameAbove=function(left,right)
+    local l,r=strataOrder[left:GetFrameStrata()],strataOrder[right:GetFrameStrata()]
+    if l~=r then return l>r end
+    return (left.raiseOrder or 0)>(right.raiseOrder or 0)
+  end
   function methods:EnableMouse(flag) self.mouse=flag end
   function methods:SetEnabled(flag) self.enabled=flag end
   function methods:SetMaxLetters(n) self.maxLetters=n end
@@ -48,7 +62,10 @@ local function newClient(name,money,db)
   function methods:SetScript(k,v) self.scripts[k]=v end
   function methods:GetScript(k) return self.scripts[k] end
   function methods:RegisterEvent(k) self.events[k]=true end
-  function methods:Show() self.shown=true end
+  function methods:Show()
+    local wasShown=self.shown; self.shown=true
+    if not wasShown and self:IsToplevel() then self:Raise() end
+  end
   function methods:Hide()
     if not self.shown then return end
     self.shown=false
@@ -118,6 +135,9 @@ local function newClient(name,money,db)
   -- editor's text directly. A disabled/nonfocusable editor cannot pass.
   env.clickInput=function(f)
     assert(f and f:IsVisible() and f.mouse,"input visible and mouse enabled")
+    local window=f
+    while window and not window:IsToplevel() do window=window.parent end
+    if window then window:Raise() end
     if f.scripts.OnMouseDown then f.scripts.OnMouseDown(f,"LeftButton") end
   end
   env.typeText=function(v)
@@ -289,6 +309,21 @@ local grip=a.PartyAtlasResizeGrip
 local dashboard=a.PartyLedgerDashboard
 local windowHost=a.PartyAtlasWindowHost
 assert(grip and grip:IsVisible() and dashboard.parent==windowHost,"visible native resize grip with unscaled host")
+-- Normal game windows must share focus instead of being trapped beneath
+-- PartyAtlas. This mock tests frame configuration and native focus ordering.
+assert(dashboard:GetFrameStrata()=="MEDIUM" and windowHost:GetFrameStrata()=="MEDIUM","non-modal dashboard and host strata")
+assert(dashboard:IsToplevel() and dashboard.mouse and not windowHost.mouse,"dashboard native focus; anchor host doesn't consume input")
+assert(grip:GetFrameStrata()=="MEDIUM","resize controls inherit normal strata")
+local bag=a.CreateFrame("Frame","MockBagWindow",a.UIParent)
+bag:SetFrameStrata("MEDIUM"); bag:SetToplevel(true); bag:EnableMouse(true)
+bag:Hide(); bag:Show()
+assert(a.frameAbove(bag,dashboard),"opening another normal window brings it above dashboard")
+a.clickInput(dashboard); assert(a.frameAbove(dashboard,bag),"dashboard can regain normal focus")
+a.clickInput(bag); assert(a.frameAbove(bag,dashboard),"other window regains normal focus")
+a.PartyLedger.OnData(); pump(1)
+assert(a.frameAbove(bag,dashboard),"sync render must not steal window focus")
+bag:Hide()
+print("PASS: normal dashboard frame strata, focus order, host input and non-stealing redraw.")
 local function drag(handle,dx,dy)
   a.cursorX,a.cursorY=900,400
   assert(handle and handle:IsVisible(),"resize handle visible")
@@ -709,9 +744,9 @@ spoof("Member Example","99.99.99",g.revision+1,g.id)
 assert(not a.PartyLedger.NewerVersion(),"nonmembers and different roster revisions cannot set update warning")
 -- Heartbeat wire prefix is the same for all releases; let the simulated
 -- peer advertise its own newer version through its normal sync timer.
-b.PartyLedger.VERSION="0.9.2"
+b.PartyLedger.VERSION="0.9.3"
 b.fire("FRIENDLIST_UPDATE"); pump(70)
-assert(a.PartyLedger.NewerVersion()=="0.9.2","newer version received via normal authorized heartbeat")
+assert(a.PartyLedger.NewerVersion()=="0.9.3","newer version received via normal authorized heartbeat")
 a.PartyLedger.ObservePeerVersion("0.9.10")
 a.PartyLedger.ObservePeerVersion("0.9.3")
 a.PartyLedger.ObservePeerVersion("nonsense")
@@ -720,7 +755,7 @@ local savedVersion=a.PartyLedgerDB.releaseVersionSeen[g.id]
 assert(savedVersion=="0.9.10","newer version persists in saved variables")
 a.PartyLedger.VERSION="0.9.10"
 assert(not a.PartyLedger.NewerVersion(),"warning cleared after update")
-local reopened=newClient("Patch Tester",10000,{nameIdentityVersion=2,releaseNotesSeen="0.9.1"})
+local reopened=newClient("Patch Tester",10000,{nameIdentityVersion=2,releaseNotesSeen=tocVersion})
 reopened.fire("PLAYER_LOGIN")
 assert(not reopened.PartyAtlasReleaseNotes,"acknowledged notes not created after relog")
 print("PASS: completed AH payouts including same-item duplicate invoices, exact totals, no buyer data, reordering/dedupe, group isolation, date range, multi-client sync and version heartbeat/acknowledgement.")

@@ -1,4 +1,4 @@
-PARTYATLAS 0.9.1 — Goblin accounting and release notices
+PARTYATLAS 0.9.2 — Normal window focus
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,13 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.9.1
+NEW IN 0.9.2
+- PartyAtlas is a normal non-modal window. Other game panels can open or
+  receive focus above it; click the dashboard to bring it forward within
+  its normal UI layer. All eight resize handles and saved size remain.
+- Upgrade through CurseForge or WowUp; existing private groups are retained.
+
+CHANGES INTRODUCED IN 0.9.1
 - The secret button in Settings keeps its secret. The ON/OFF setting remains.
 - Finances > Auction House Sales displays each character's recent confirmed
   AH seller invoices and exact payout (after AH fees, includes deposit).
@@ -22,7 +28,7 @@ NEW IN 0.9.1
   latest 100 per character per group are retained; indistinguishable invoices
   can be undercounted. Existing private sync applies.
 - A newer version advertised by a current group member triggers an update
-  warning in the addon and a minimap indicator. WowUp installs updates;
+  warning in the addon and a minimap indicator. Your addon manager installs updates;
   the game must be restarted. A changelog appears once per version until OK.
 
 CHANGES INTRODUCED IN 0.9.0

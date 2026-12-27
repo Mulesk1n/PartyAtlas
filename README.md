@@ -13,6 +13,8 @@ It keeps the existing data and group roster cached between sessions.
 3. Install PartyAtlas and enable Auto Update in My Addons.
 4. Restart the game after updates and open `/pa` or `/pl`.
 
+Alternatively, install PartyAtlas from [CurseForge](https://www.curseforge.com/wow/addons/partyatlas) once the desired release is approved.
+
 Manual installation is also supported: download the `-forever.zip` asset
 from Releases, close WoW, and extract its `PartyLedger` folder into
 `Interface/AddOns`. Do not remove or replace WTF/SavedVariables.
@@ -33,7 +35,7 @@ No buyer names, mail contents, or mailbox actions are collected/performed.
 
 PartyAtlas cannot check GitHub directly from WoW. Once an authorized group
 member updates and syncs, older clients (v0.9.1 onward) display an update
-notice; WowUp still handles downloading the release. A humorous changelog
+notice; CurseForge or WowUp handles downloading the release. A humorous changelog
 appears at first login for each version until OK is clicked.
 
 ## Maintainer: publish a version

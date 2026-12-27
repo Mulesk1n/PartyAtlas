@@ -64,9 +64,13 @@ end
 -- layout dimensions; the fonts, icons, models and UI scale never change.
 local host=CreateFrame("Frame","PartyAtlasWindowHost",UIParent)
 host:SetSize(W,H); host:SetPoint("CENTER"); host:SetMovable(true)
-host:SetClampedToScreen(true)
+host:SetClampedToScreen(true); host:SetFrameStrata("MEDIUM"); host:EnableMouse(false)
 local root=CreateFrame("Frame","PartyLedgerDashboard",host)
-root:SetSize(W,H); root:SetPoint("TOPLEFT",host,"TOPLEFT"); root:SetFrameStrata("DIALOG")
+-- The dashboard is a normal non-modal window. Let the client manage
+-- click/show order with bags and other panels, not a permanent DIALOG layer.
+-- The unscaled host is only an anchor; don't intercept input outside root.
+root:SetSize(W,H); root:SetPoint("TOPLEFT",host,"TOPLEFT"); root:SetFrameStrata("MEDIUM")
+if root.SetToplevel then root:SetToplevel(true) end
 root:SetScale(1); root:SetMovable(true); root:EnableMouse(true)
 root:RegisterForDrag("LeftButton")
 root:SetScript("OnDragStart",function() host:StartMoving() end)
