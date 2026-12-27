@@ -3,7 +3,7 @@
 
 PartyAtlas is a WoW Forever addon for a persistent private adventuring group.
 It shares character snapshots, equipment, professions, quest progress,
-wallet history, and bug/suggestion reports with authorized group members.
+wallet history, dungeon run summaries, and bug/suggestion reports with authorized group members.
 It keeps the existing data and group roster cached between sessions.
 
 ## Install and update
@@ -22,6 +22,22 @@ The folder name stays PartyLedger for compatibility with prior versions.
 
 Offline model previews approximate character appearance using cached gear.
 Actual appearance and some client-specific behavior require in-game testing.
+
+## Dungeon analytics
+Open **Dungeons** to record five-player instances, review completed and
+incomplete runs, compare timings, and see observed player statistics and
+Hall of Fame awards. Entering an instance starts a run; brief exits pause it.
+Use **Mark complete** after the final boss when the client does not provide
+a dungeon-completion event (especially custom Forever content).
+
+Public native damage-meter sessions are read after combat, not the restricted
+combat log. Missing/restricted metrics remain unavailable. Timings, low-mana
+pulls, boss events and kill/death/wipe counts are observations, not guarantees.
+Coin and item loot use recognized English self-only chat messages; Auctionator
+prices are estimates, and estimated consumables are entered manually.
+Recent per-character summaries sync only using the existing authorized group
+snapshot mechanism outside dungeons/combat. Shared reports are matched and
+merged conservatively. See PartyLedger/README.txt for limitations and retention.
 
 ## Auction sales and version notices
 Open the mailbox to record completed, positive AH seller invoices, then use
@@ -64,3 +80,4 @@ for f in PartyLedger/*.lua; do luac5.4 -p "$f"; done
 lua5.4 tests/partyatlas_mock.lua
 python3 scripts/package.py
 ```
+

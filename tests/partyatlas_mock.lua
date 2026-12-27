@@ -199,7 +199,7 @@ local function newClient(name,money,db)
     return true
   end
   env.PartyLedgerDB=clone(db)
-  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","RareKills.lua","AuctionSales.lua","ReleaseNotes.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
+  for _,f in ipairs({"Codec.lua","Finance.lua","Market.lua","Feedback.lua","PartyLedger.lua","Sync.lua","RareKills.lua","DungeonAnalytics.lua","DungeonUI.lua","AuctionSales.lua","ReleaseNotes.lua","SecretSummon.lua","Models.lua","Minimap.lua","Dashboard.lua"}) do
     assert(loadfile(root..f,"t",env))()
   end
   env.fire=function(event,...)
@@ -744,18 +744,21 @@ spoof("Member Example","99.99.99",g.revision+1,g.id)
 assert(not a.PartyLedger.NewerVersion(),"nonmembers and different roster revisions cannot set update warning")
 -- Heartbeat wire prefix is the same for all releases; let the simulated
 -- peer advertise its own newer version through its normal sync timer.
-b.PartyLedger.VERSION="0.9.3"
+b.PartyLedger.VERSION="0.10.1"
 b.fire("FRIENDLIST_UPDATE"); pump(70)
-assert(a.PartyLedger.NewerVersion()=="0.9.3","newer version received via normal authorized heartbeat")
-a.PartyLedger.ObservePeerVersion("0.9.10")
-a.PartyLedger.ObservePeerVersion("0.9.3")
+assert(a.PartyLedger.NewerVersion()=="0.10.1","newer version received via normal authorized heartbeat")
+a.PartyLedger.ObservePeerVersion("0.10.10")
+a.PartyLedger.ObservePeerVersion("0.10.1")
 a.PartyLedger.ObservePeerVersion("nonsense")
-assert(a.PartyLedger.NewerVersion()=="0.9.10","semantic comparison and sticky warning")
+assert(a.PartyLedger.NewerVersion()=="0.10.10","semantic comparison and sticky warning")
 local savedVersion=a.PartyLedgerDB.releaseVersionSeen[g.id]
-assert(savedVersion=="0.9.10","newer version persists in saved variables")
-a.PartyLedger.VERSION="0.9.10"
+assert(savedVersion=="0.10.10","newer version persists in saved variables")
+a.PartyLedger.VERSION="0.10.10"
 assert(not a.PartyLedger.NewerVersion(),"warning cleared after update")
 local reopened=newClient("Patch Tester",10000,{nameIdentityVersion=2,releaseNotesSeen=tocVersion})
 reopened.fire("PLAYER_LOGIN")
 assert(not reopened.PartyAtlasReleaseNotes,"acknowledged notes not created after relog")
 print("PASS: completed AH payouts including same-item duplicate invoices, exact totals, no buyer data, reordering/dedupe, group isolation, date range, multi-client sync and version heartbeat/acknowledgement.")
+
+-- Run the dungeon-specific fixture as part of the existing publish workflow.
+dofile("tests/dungeon_test.lua")

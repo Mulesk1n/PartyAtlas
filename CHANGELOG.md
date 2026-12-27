@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.10.0
+- Add Dungeons: automatic tracking of five-player instances, complete/incomplete run history, boss encounters, observed combat/idle time, wipes, low-mana pulls, player totals and Hall of Fame. Short exits and reloads can resume the same run.
+- Read public native damage-meter sessions after combat; never use the restricted combat log. Unavailable stats stay unavailable. Completion uses native completion events or the manual Mark complete control for custom dungeons.
+- Log observed self-loot, coin loot and cached Auctionator estimates; enter estimated consumable costs manually. Show per-run financial estimates and a Finances shortcut.
+- Merge matching reports with existing private, deferred snapshot sync without summing duplicate player statistics. Preserve previous group data and the normal window-focus fix.
+- Add simulated dungeon lifecycle, native-meter isolation, privacy, sync and UI tests. Live-client verification remains necessary.
+
 ## v0.9.2
 - Let bags and other game windows share normal window focus with PartyAtlas. The dashboard uses the normal MEDIUM frame strata and native click/show raising rather than DIALOG. Its movable/resizable host no longer receives mouse input; actual modal dialogs retain their existing priority.
 - Keep group data, size preferences, all eight resize handles and prior finance/rare features unchanged. Updated the version notice to work for either addon manager.
@@ -59,3 +66,4 @@
 - Finances dashboard and wallet history.
 - Quiet background sync and scoped delivery-error handling.
 - Private bug and suggestion submission.
+

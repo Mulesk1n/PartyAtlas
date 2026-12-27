@@ -277,12 +277,12 @@ local function switch(v,k)
   if v=="Feedback" and not same and feedbackEdit and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
 end
 local nav={}
-local navIcons={"INV_Misc_Map_01","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","Ability_Hunter_MarkedForDeath","INV_Misc_Gear_01"}
-for i,v in ipairs({"Overview","Professions","Quest log","Finances","Rares","Settings"}) do
+local navIcons={"INV_Misc_Map_01","Trade_Alchemy","INV_Misc_Book_09","INV_Misc_Coin_01","Ability_Hunter_MarkedForDeath","INV_Sword_04","INV_Misc_Gear_01"}
+for i,v in ipairs({"Overview","Professions","Quest log","Finances","Rares","Dungeons","Settings"}) do
   local name=v
-  nav[v]=button(side,10,78+(i-1)*37,150,33,name,function() switch(name) end,colors.dark)
-  local b=nav[v]; local ico=b:CreateTexture(nil,"OVERLAY"); ico:SetTexture("Interface\\Icons\\"..navIcons[i]); position(ico,b,9,7,19,19)
-  b.pltext:ClearAllPoints(); position(b.pltext,b,34,0,110,33); b.pltext:SetJustifyH("LEFT")
+  nav[v]=button(side,10,78+(i-1)*31,150,29,name,function() switch(name) end,colors.dark)
+  local b=nav[v]; local ico=b:CreateTexture(nil,"OVERLAY"); ico:SetTexture("Interface\\Icons\\"..navIcons[i]); position(ico,b,9,5,19,19)
+  b.pltext:ClearAllPoints(); position(b.pltext,b,34,0,110,29); b.pltext:SetJustifyH("LEFT")
 end
 local rosterTitle=font(side,11,colors.muted); position(rosterTitle,side,14,303,142,22); rosterTitle:SetText("PARTY MEMBERS")
 local rosterScroll=CreateFrame("ScrollFrame","PartyAtlasRosterScroll",side)
@@ -1646,7 +1646,7 @@ local function financePage(entries)
   label(panel,14,captionY,plotW,17,"Hover for recorded values  •  Hollow = cached  •  Click a name to toggle",10,colors.muted)
   local y=panelY+panelH+12
   local sales,sellers=PL.AuctionSalesLog(members(true),financeDays==0 and 0 or from,now)
-  label(canvas,0,y,CW,27,"Auction House Sales",18,colors.gold); y=y+30
+  label(canvas,0,y,CW-188,27,"Auction House Sales",18,colors.gold); action(canvas,CW-180,y,180,27,"Dungeon reports",function() local runs=PL.DungeonHistory(members(true)); if runs[1] then PL.SelectDungeonReport(runs[1].base) end; switch("Dungeons") end); y=y+30
   y=y+wrapped(canvas,4,y,CW-8,"Confirmed AH payout mail • includes returned deposit, after AH fees • may not be collected yet. Last 100 sales per character; selected period uses first seen time.",11,colors.muted)+8
   local sellerW=math.max(170,CW*.48)
   for i,r in ipairs(sellers) do
@@ -1952,6 +1952,7 @@ render=function()
   elseif view=="Feedback" then height=feedbackPage()
   elseif view=="Finances" then height=financePage(entries)
   elseif view=="Rares" then height=raresPage()
+  elseif view=="Dungeons" then height=PL.DrawDungeons({canvas=canvas,width=CW,colors=colors,label=label,rect=rect,edge=edge,action=action,wrapped=wrapped,fill=fill,prompt=prompt,render=render,displayName=displayName,switch=switch,scroll=scroll},members(true))
   elseif view=="Alts" then
     local main
     for _,e in ipairs(entries) do if e.key==selection then main=e end end
@@ -2050,7 +2051,7 @@ timer:SetScript("OnUpdate",function(_,dt)
   end
   local notice=PL.LastNotice
   if notice and not PL.NoticeText() then dirty=true end
-  if root:IsShown() and (dirty or PL.searchDirty or (view=="Settings" and not (modal and modal:IsShown()))) then
+  if root:IsShown() and (dirty or PL.searchDirty or (view=="Dungeons" and not (modal and modal:IsShown()) and PL.DungeonLiveView()) or (view=="Settings" and not (modal and modal:IsShown()))) then
     PL.searchDirty=false; render()
   end
 end)
@@ -2061,6 +2062,11 @@ local function open()
   PL.RefreshSelf(); root:Show(); render()
   if view=="Feedback" and feedbackEdit:IsVisible() then feedbackEdit:SetFocus() end
   PL.Request()
+end
+function PL.OpenDungeonReport(report)
+  if not root:IsShown() then open() end
+  if report and PL.SelectDungeonReport then PL.SelectDungeonReport(report) end
+  switch("Dungeons")
 end
 SLASH_PARTYLEDGERWINDOW1="/pl"
 SLASH_PARTYLEDGERWINDOW2="/partyledger"

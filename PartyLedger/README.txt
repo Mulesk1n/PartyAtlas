@@ -1,4 +1,4 @@
-PARTYATLAS 0.9.2 — Normal window focus
+PARTYATLAS 0.10.0 — Dungeon Analytics
 WoW Forever / Interface 16001
 
 INSTALL / TEST
@@ -13,7 +13,58 @@ INSTALL / TEST
    old clients should still sync ordinary snapshots; they do not receive the
    finance history / feedback feature until updated. No fresh invites required.
 
-NEW IN 0.9.2
+NEW IN 0.10.0 — DUNGEON ANALYTICS
+- Open PartyAtlas > Dungeons. The Overview shows an automatically tracked
+  five-player instance run, sampled time, observed kills/deaths/wipes and
+  available player data. Brief exits are paused for 120 seconds, then saved
+  as incomplete if you don't return. Reloads and short disconnects resume
+  a saved active run when the same dungeon is detected.
+- Mark complete after the final boss, particularly for custom Forever
+  dungeons. A supported LFG/challenge completion event also completes a run
+  automatically. Successful ENCOUNTER_END signals are recorded as bosses;
+  a boss death by itself is NOT proof of dungeon completion.
+- Run History stores complete/incomplete attempts with a clickable report,
+  timing comparison to the previous completed instance of the same name
+  and difficulty, boss list, player metrics and estimated finance details.
+- Player totals and Hall of Fame summarize retained observations, not
+  all-time WoW statistics. The completion popup is local only.
+- Forever restricts the unfiltered combat log. PartyAtlas never registers
+  it or tries to access secrets. It reads public C_DamageMeter completed
+  session totals after combat, excludes old sessions and never resets
+  the built-in meter. Enable the native game damage meter if desired.
+  Restricted or unsupported numbers are displayed as unavailable; runs
+  may have partial sessions, deaths, killing blows and boss/kill coverage.
+  DPS is observed damage divided by the observer's tracked combat time;
+  it is not personal active-combat DPS. Some metrics may be absent.
+- Low mana is sampled below 20%; low-mana pulls are group-level observed
+  transitions, not attribution of an initiator. Time buckets are estimates.
+  Wipes require all actual party members to be tracked and observed dead.
+- The coin and self-loot log uses English self-only loot chat; unsupported
+  messages may be missed. Cached Auctionator prices are estimates; unpriced
+  loot is counted separately. Enter your estimated consumable spend (in
+  gold) manually during a run or edit it in your saved report. No automatic
+  bag-use/consumable accounting or guaranteed sale price. Estimated net
+  and net/hour apply only to reporting characters with priced recorded
+  loot and entered costs; these are not guaranteed realized profit.
+- 40 local runs per character per private group are retained; up to 12
+  recent reports per character sync with existing deferred private
+  snapshots (up to 15 item rows per remote report). Actual group-member
+  observations require full character identity. No outside-player stats
+  are shared. Matching reports must have overlapping times, near-same
+  starts and mutually observed participants. They share one timing
+  observer and per-player metrics select one observer, not summed duplicates.
+  Rarely a late join or unusual entry pattern may produce separate reports.
+  Data recorded before installing 0.10.0 cannot be retroactively recovered.
+- Finances has a Dungeon reports shortcut. The 0.9.2 window-focus fix and
+  all previous features are preserved. Existing private groups remain.
+- Validation: every Lua source parses; a mocked game environment exercised
+  auto start, pause, resume, exit, reload, manual and native-event completion,
+  restricted values, native meter isolation, deaths/wipes, loot/costs,
+  merged reports, snapshot serialization and all four dungeon UI views.
+  This is not a live Forever client test. Test one character before upgrading
+  the rest of the group; all members need 0.10.0 for individual synced reports.
+
+CHANGES INTRODUCED IN 0.9.2
 - PartyAtlas is a normal non-modal window. Other game panels can open or
   receive focus above it; click the dashboard to bring it forward within
   its normal UI layer. All eight resize handles and saved size remain.

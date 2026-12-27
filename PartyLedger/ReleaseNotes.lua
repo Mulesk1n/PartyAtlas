@@ -33,6 +33,11 @@ end
 -- Maintain one entry for the current release. Acknowledgement is account-wide
 -- and saved only when the player presses OK, not when the frame is displayed.
 local notes={
+  ["0.10.0"]={
+    "The Department of Dungeon Accountability is open. Dungeons records your runs, boss encounters, time, deaths and loot.",
+    "The goblins now keep receipts. Open Dungeons for run history, player statistics, financial estimates and the Hall of Fame.",
+    "Forever's native meter is read after combat when public; missing data stays missing. Mark custom dungeon runs complete in the Dungeons tab.",
+  },
   ["0.9.2"]={
     "The Department of Overly Important Windows received a complaint. PartyAtlas no longer insists on sitting in front of your bags.",
     "Click the dashboard to bring it into focus like a normal window. Dragging and resizing work as before.",
