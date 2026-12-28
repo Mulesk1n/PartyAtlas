@@ -1,19 +1,29 @@
 # PartyAtlas
-*Your entire party, at a glance.*
+*Play apart. Progress together.*
 
-PartyAtlas is a WoW Forever addon for a persistent private adventuring group.
-It shares character snapshots, equipment, professions, quest progress,
-wallet history, dungeon run summaries, and bug/suggestion reports with authorized group members.
-It keeps the existing data and group roster cached between sessions.
+**A shared home for your WoW Forever friends — whether you're questing together, adventuring separately, or offline for the night.**
+
+Real life doesn't always line up with raid night. One friend might log in early to level, another might work on professions between sessions, and someone else might be exploring a different zone entirely. PartyAtlas keeps your regular adventuring crew connected without requiring everyone to be online or in the same in-game party.
+
+Create a private group that persists between sessions. When your friends sync, you can catch up on their progress: character levels, equipment, professions, quests, loot, and wallet history. Offline members remain on the roster with their last recorded information; this is not live tracking of offline players.
+
+## Your crew, not just your current party
+
+- Catch up on friends' levels, gear and recent loot.
+- See what everyone can craft and which quests you've completed together.
+- Follow shared dungeon memories and compare available run reports in versions with dungeon analytics.
+- Keep group information shared with authorized members through in-game addon synchronization.
+
+PartyAtlas grew out of a real group of friends playing WoW on different schedules. It's built for couples, siblings, and small groups who want to stay part of the same adventure.
 
 ## Install and update
-1. Install [WowUp](https://wowup.io/) and select WoW Forever.
-2. Open Get Addons → Install from URL and paste this repository's URL:
-   https://github.com/Mulesk1n/PartyAtlas
-3. Install PartyAtlas and enable Auto Update in My Addons.
-4. Restart the game after updates and open `/pa` or `/pl`.
 
-Alternatively, install PartyAtlas from [CurseForge](https://www.curseforge.com/wow/addons/partyatlas) once the desired release is approved.
+1. Find [PartyAtlas on CurseForge](https://www.curseforge.com/wow/addons/partyatlas) and select the WoW Forever release.
+2. Install it for your WoW Forever client. Each participating friend should install it too.
+3. Open `/pa` or `/pl` in-game, create a private group, and invite your friends.
+4. Keep your addon updated through CurseForge. Restart the game after updating.
+
+[GitHub Releases](https://github.com/Mulesk1n/PartyAtlas/releases) and WowUp remain alternative distribution options.
 
 Manual installation is also supported: download the `-forever.zip` asset
 from Releases, close WoW, and extract its `PartyLedger` folder into
